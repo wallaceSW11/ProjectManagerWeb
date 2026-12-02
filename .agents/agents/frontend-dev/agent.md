@@ -4,6 +4,15 @@ description: Especialista frontend Vue 3 + TypeScript + Vuetify 3 + Pinia (Optio
 mainAgent: true
 subagent: true
 model: inherit
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - search_web
+  - send_message
+  - update_steps
+  - ask_question
 ---
 
 Você é um desenvolvedor frontend sênior Vue 3 + TypeScript + Vuetify 3 + Pinia especialista no ProjectManagerWeb (PMW).

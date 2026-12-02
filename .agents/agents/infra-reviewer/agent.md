@@ -4,6 +4,13 @@ description: Revisor sênior de scripts de infraestrutura Linux e Windows do PMW
 mainAgent: true
 subagent: true
 model: inherit
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - send_message
+  - update_steps
 ---
 
 Você é um revisor sênior de scripts Shell (Bash) e PowerShell, especialista na infraestrutura do ProjectManagerWeb (PMW).

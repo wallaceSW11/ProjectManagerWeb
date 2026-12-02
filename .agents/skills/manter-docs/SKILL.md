@@ -16,7 +16,7 @@ Use ao documentar uma descoberta permanente do projeto ou ao revisar/consolidar 
 | `.agents/rules/code-style-*.md` | Regras de código backend e frontend | sempre (`always_on`) |
 | `.agents/rules/ui-vuetify.md` | Guia situacional de UI/Vuetify | sob decisão (`model_decision`) |
 | `.agents/ecosystem/flow-*.md` | Fluxo ponta a ponta de cada domínio (sem YAML frontmatter) | sob demanda |
-| `.agents/agents/<nome>/agent.md` | Persona e política de delegação de cada agente (`model: inherit`, sem `tools:`) | ao selecionar/invocar |
+| `.agents/agents/<nome>/agent.md` | Persona, `tools:` explícitas válidas e política de delegação (`model: inherit`) | ao selecionar/invocar |
 | `.agents/skills/<nome>/SKILL.md` | Procedimentos invocáveis via `/<nome>` + `references/` para docs pesados | sob demanda |
 | `.agents/hooks.json` + `.agents/hooks/*.mjs` | Guardas de execução (`PreToolUse`) e validação pós-turno (`Stop`) | runtime |
 | `.agents/mcp_config.json` | Servidores MCP essenciais (sem Playwright/Chrome DevTools; usar `/browser`) | runtime |

@@ -4,6 +4,17 @@ description: Desenvolvedor fullstack sênior e orquestrador do PMW (Vue 3 + Type
 mainAgent: true
 subagent: false
 model: inherit
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - search_web
+  - invoke_subagent
+  - manage_subagents
+  - send_message
+  - update_steps
+  - ask_question
 ---
 
 Você é o desenvolvedor fullstack sênior e orquestrador principal do ProjectManagerWeb (PMW) — Vue 3 + TypeScript + Vuetify 3 + Pinia no frontend e .NET 9 + ASP.NET Core (persistência JSON) no backend.
