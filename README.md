@@ -1,117 +1,123 @@
 # ProjectManagerWeb (PMW)
 
 [![CI](https://github.com/wallaceSW11/ProjectManagerWeb/actions/workflows/ci.yml/badge.svg)](https://github.com/wallaceSW11/ProjectManagerWeb/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wallaceSW11/ProjectManagerWeb?label=release)](https://github.com/wallaceSW11/ProjectManagerWeb/releases/latest)
+![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4)
+![Vue 3](https://img.shields.io/badge/Vue-3-42B883)
+![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20Linux-333333)
 
-> Gerencie seu ambiente de desenvolvimento do clone ao deploy com um clique.  
-> Uma interface web local que centraliza repositórios, projetos, IDEs e IIS.
+> Hub desktop-web local para o dia a dia de desenvolvimento em **Windows** e **Linux** — do clone inteligente em pastas isoladas por tarefa à execução paralela de projetos, abertura de IDEs/CLIs, deploy no IIS e monitoramento de máquina em tempo real.
 
-![PMW Screenshot](pmw.png)
+![Tela principal do PMW — Pastas e execução rápida](pmw.png)
 
 ---
 
 ## Sumário
 
-- [O que é o PMW](#-o-que-é-o-pmw)
-- [Para quem é](#-para-quem-é)
-- [Principais recursos](#-principais-recursos)
-- [Stack](#-stack)
-- [Instalação rápida](#-instalação-rápida)
+- [Por que o PMW existe](#por-que-o-pmw-existe)
+- [Fluxo no dia a dia](#fluxo-no-dia-a-dia)
+- [Principais recursos](#principais-recursos)
+- [Monitoramento em tempo real e relatórios de uso](#monitoramento-em-tempo-real-e-relatórios-de-uso)
+- [Instalação rápida](#instalação-rápida)
   - [Linux](#linux)
   - [Windows](#windows)
-- [Como usar no dia a dia](#-como-usar-no-dia-a-dia)
-- [Estrutura do projeto](#-estrutura-do-projeto)
-- [Desenvolvimento local](#-desenvolvimento-local)
-- [CI/CD e build](#-cicd-e-build)
-- [Licença](#-licença)
+- [Arquitetura e stack](#arquitetura-e-stack)
+- [Desenvolvimento local](#desenvolvimento-local)
+- [CI/CD e releases](#cicd-e-releases)
+- [Licença](#licença)
 
 ---
 
-## 🎯 O que é o PMW
+## Por que o PMW existe
 
-O **ProjectManagerWeb** é uma ferramenta desktop-web que unifica as tarefas mais repetitivas do dia a dia de um desenvolvedor:
+Quem trabalha diariamente com múltiplos repositórios, frontends, backends e contextos diferentes (trabalho, clientes, projetos pessoais) perde tempo demais repetindo os mesmos passos toda manhã: abrir terminais, navegar até diretórios, trocar branches, lembrar comandos de start/build, abrir a IDE no perfil certo e acompanhar o consumo da máquina.
 
-- **Clonar** repositórios GitHub/GitLab com um clique, autopreenchimento e pastas organizadas
-- **Gerenciar** dezenas de projetos simultaneamente — instalar dependências, iniciar em dev, buildar
-- **Abrir** projetos na IDE correta (VS Code, Kiro, Delphi) direto da interface
-- **Deployar** no IIS local sem abrir o Gerenciador do IIS
-- **Monitorar** a saúde da máquina em tempo real — CPU, RAM, disco e temperatura num painel estilo cockpit
+O **ProjectManagerWeb** nasceu para eliminar esse atrito e hoje é usado diariamente em notebooks **Windows** e **Linux** — em evolução contínua, mas já consolidado no fluxo real de trabalho:
 
-Tudo roda **localmente** na sua máquina. Sem nuvem, sem autenticação, sem banco relacional.  
-Os dados são salvos em arquivos JSON em `%APPDATA%\PMW\Banco\`.
+- **2 cliques para subir o ambiente**: selecione a pasta, aplique um perfil de marcação (ou ative os switches desejados) e execute frontend, backend, IDE e CLI em paralelo.
+- **Clones isolados por tarefa**: cada demanda ganha seu próprio diretório dentro da pasta centralizadora do contexto (`pessoal`, cliente, empresa), permitindo alternar entre tarefas sem `git stash` nem conflito de branches.
+- **100% local e autocontido**: sem nuvem, sem autenticação, sem banco relacional e sem necessidade de instalar .NET runtime. Roda na própria máquina, persiste configurações em JSON e pode ser instalado como **PWA**.
 
 ---
 
-## 👨‍💻 Para quem é
+## Fluxo no dia a dia
 
-- **Desenvolvedores fullstack** que trabalham com múltiplos repositórios e projetos simultaneamente
-- **Equipes pequenas** que querem um hub local de projetos sem depender de ferramentas cloud
-- **Devs que usam IIS** e precisam de deploy rápido sem abrir console ou Gerenciador do IIS
-- **Quem cansa** de abrir 10 terminais manualmente toda manhã para subir o ambiente
-
----
-
-## ✨ Principais recursos
-
-### 📊 Monitoramento em tempo real
-- Painel estilo cockpit com conta-giros animado — CPU, RAM, disco, frequência e temperatura
-- Acessível de qualquer dispositivo na mesma rede, **inclusive do celular** (`http://IP-do-PC:2025/monitoramento`)
-- Animação de entrada estilo carro: ao abrir a tela, as agulhas varrem de 0 a 100 e voltam — depois os valores reais entram
-- Temperatura da CPU: sensores do kernel no Linux; no Windows usa apenas o ACPI nativo da máquina (sem driver/instalação — exibe `--` quando não suportado)
-- **Consumo zero quando ocioso**: a coleta só roda enquanto há alguém com a página aberta (WebSocket, 1 snapshot/segundo)
-
-### 📁 Pastas e projetos
-- Listagem automática do diretório raiz de trabalho
-- Abas por **pasta centralizadora** (agrupa projetos por contexto: cliente, pessoal, etc.)
-- Fixação no topo, reordenação drag-and-drop, ocultação
-- Execução de comandos em **múltiplos projetos** ao mesmo tempo
-
-### 📦 Repositórios Git
-- CRUD completo com projetos, menus de contexto e perfis de marcação
-- **Clone inteligente**: autopreenchimento via código de tarefa + leitura de clipboard
-- Suporte a **branch base**, **URL do gestor de tarefas** (Jira/YouTrack) e comandos complementares por repositório
-- Códigos de tarefa com flags de clone (branch remoto, agregados, histórico)
-
-### 🚀 Execução de comandos
-- Instalar, iniciar e buildar projetos em lote com um clique
-- Menus de contexto com **execução múltipla** de comandos
-- CLI de IA configurável (Kiro CLI, Claude Code) com comando complementar por repositório
-
-### 🧰 IDEs
-- Cadastro de IDEs (VS Code, Kiro, Delphi, qualquer outra)
-- Abertura direta do projeto na IDE a partir da interface
-- Perfil do Windows Terminal configurável
-
-### 🌐 IIS — Deploy
-- CRUD de sites IIS
-- Start/Stop/Restart dos sites e pools de aplicação
-- **Deploy automatizado** com um clique
-
-### ⚙️ Configuração global
-- Diretório raiz de trabalho
-- Pastas centralizadoras, perfis de terminal, CLIs disponíveis
-- Diretórios ocultos na listagem
-
-### 🖥️ Multiplataforma
-- **Linux**: serviço systemd, auto-start, atualização com backup
-- **Windows**: script PowerShell, inicialização sem console (ideal para startup)
-- **Self-contained**: não precisa instalar .NET runtime
+1. **Cadastre seus repositórios uma única vez** com subprojetos, comandos (`Instalar`, `Iniciar`, `Buildar`), IDE/perfil padrão, menus rápidos, perfis de marcação e prefixos de código de tarefa.
+2. **Clone uma nova tarefa em segundos**: copie o código da tarefa (ex.: `PMW123`) e abra **Clonar**. O PMW lê a área de transferência, identifica o repositório, aponta para a pasta centralizadora correta, cria o diretório isolado `{Codigo}_{Descricao}`, faz clone rápido (`--filter=blob:none --single-branch`), baixa repositórios agregados e cria a branch de trabalho.
+3. **Suba o projeto com 2 cliques**: na tela **Pastas**, selecione o diretório, escolha um **Perfil de marcação** (ou marque manualmente os comandos) e clique em **Executar** — front, back, IDE e CLI de IA sobem juntos.
+4. **Acompanhe a máquina sem sair do foco**: abra `/monitoramento` no computador ou no celular conectado à mesma rede para monitorar CPU, RAM, disco, rede e top processos em tempo real.
 
 ---
 
-## 📋 Stack
+## Principais recursos
 
-| Camada | Tecnologia |
-|--------|-----------|
-| Frontend | Vue 3 + TypeScript + Vuetify 3 + Pinia + Vue Router + Axios + Vite |
-| Backend | .NET 9 + ASP.NET Core |
-| Persistência | Arquivos JSON em `%APPDATA%\PMW\Banco\` |
-| Package Manager | pnpm |
-| Infra (Linux) | systemd user service + scripts em `/opt/pmw-tools/` |
-| Infra (Windows) | Scripts PowerShell + VBS em `C:\inetpub\wwwroot\PMW-Tools` |
+### Pastas, perfis de marcação e execução em lote
+
+- Descoberta automática dos diretórios sob a pasta raiz configurada, organizados em abas por **pastas centralizadoras** (ex.: `pessoal`, clientes, empresas).
+- Fixação de pastas no topo, reordenação drag-and-drop, busca por código/descrição, ocultação e restauração.
+- **Perfis de marcação**: pré-configure conjuntos de ações (`Instalar`, `Iniciar`, `Buildar`, `Abrir na IDE`, `Abrir CLI`) com opção de disparar a execução automaticamente ao selecionar o perfil.
+- **Menus rápidos por repositório**: copie arquivos de configuração (com suporte a `IgnorarGit` via `skip-worktree`, reversível pela interface), copie pastas ou execute comandos avulsos.
+- Integração com **gestor de tarefas** (Jira, YouTrack etc.): o card da pasta exibe link direto e cópia rápida da URL da tarefa.
+
+### Clone inteligente e gestão de repositórios
+
+- Leitura automática do clipboard e autopreenchimento a partir das iniciais de **códigos de tarefa** cadastrados.
+- **Clone rápido por padrão** (`--filter=blob:none --single-branch`), com opção de histórico completo, fetch de branches adicionais e comando pós-clone.
+- **Repositórios agregados**: clona automaticamente repositórios dependentes dentro do mesmo diretório de trabalho e exibe todos os subprojetos no mesmo card.
+- Credenciais isoladas por repositório: chave SSH dedicada (`GIT_SSH_COMMAND`) e token do GitHub (`GH_TOKEN`), além de suporte a subdiretórios em monorepos.
+
+### IDEs, terminais e CLIs de IA
+
+- Cadastro livre de IDEs (VS Code, Kiro, Delphi ou qualquer ferramenta acionável via CLI), com detecção automática de perfis (`--profile`) para VS Code e Kiro.
+- Abertura integrada de CLIs de IA configuráveis (Open Code, Claude Code, Kiro CLI) com argumentos complementares por repositório.
+- Abstração nativa de shell por sistema operacional:
+  - **Windows**: Windows Terminal (`wt.exe`) + PowerShell.
+  - **Linux**: escolha entre **Ptyxis** (com leitura automática de perfis via `dconf`) e **Ghostty**, recarregável em tempo de execução pela tela de configurações.
+
+### Sites IIS e deploy automatizado *(Windows)*
+
+- Controle direto de sites reais do IIS via `appcmd.exe` (listar, iniciar, parar e reiniciar).
+- Pipeline de deploy com um clique: executa o build/publish de cada pasta configurada, para o site e os Application Pools, cria **backup com timestamp** da pasta atual (sem sobrescrever destrutivamente), copia os novos artefatos, recicla os pools e salva o script/log em `deploy-logs/`.
+- A interface detecta automaticamente o sistema operacional (`/api/versao/features`) e exibe os módulos de IIS/Deploy apenas no Windows.
 
 ---
 
-## 🚀 Instalação rápida
+## Monitoramento em tempo real e relatórios de uso
+
+> Sabe aquele celular antigo guardado no fundo da gaveta? Conecte-o na mesma rede, acesse o IP da sua máquina (`http://<IP-da-maquina>:2025`) e transforme o aparelho em um painel dedicado na sua mesa para monitorar o uso da máquina em tempo real.
+
+O módulo `/monitoramento` exibe a telemetria completa direto no navegador — no computador ou no celular em modo paisagem — com redirecionamento automático para `/monitoramento` ao abrir pelo celular.
+
+![Painel PMW Monitor exibido no celular em modo paisagem](monitoramento.png)
+
+| Top Processos — CPU | Top Processos — Memória |
+| :---: | :---: |
+| ![Modal de top 10 processos por CPU](monitoramento_cpu.png) | ![Modal de top 10 processos por memória](monitoramento_ram.png) |
+
+### Destaques do módulo
+
+- **Painel estilo cockpit**: conta-giros animados para CPU e RAM (com animação de varredura ao abrir e transições suaves via CSS) e bloco central com Sistema Operacional, Disco, Swap *(Linux)* e Rede.
+- **Métricas em tempo real (1 snapshot/s via WebSocket)**:
+  - **CPU**: percentual de uso, temperatura e frequência atual.
+  - **Memória**: percentual, GB em uso/total, velocidade da RAM (MHz/MT/s) e uso de Swap no Linux.
+  - **Disco**: espaço livre/utilizado, temperatura, leitura/escrita (bytes/s), atividade (%) e latência de leitura (ms).
+  - **Rede**: taxas de upload e download.
+- **Top 10 processos sob demanda**: toque ou clique no conta-giros de **CPU** ou **RAM** para abrir o ranking atualizado a cada 2 segundos.
+- **Pensado para celular na rede local**: acessos vindos de dispositivos móveis à raiz `/` são redirecionados automaticamente para `/monitoramento`, com entrada automática em tela cheia (ou no primeiro toque, conforme a política do navegador).
+- **Consumo zero quando ocioso e zero drivers externos**:
+  - A coleta só é executada enquanto existir ao menos um cliente conectado via WebSocket; ao encerrar a última conexão, o timer é interrompido.
+  - **Linux**: leitura direta via `/proc` (`/proc/stat`, `/proc/meminfo`, `/proc/diskstats`), `/sys` (`thermal`/`hwmon`) e SPD DDR4 via `sysfs`.
+  - **Windows**: `PerformanceCounter` (`% Processor Utility`, mesma métrica do Gerenciador de Tarefas), `GlobalMemoryStatusEx`, ACPI nativo via WMI para temperatura (sem driver de terceiros — exibe `--` quando o hardware não expõe o sensor) e IOCTL nativo de disco (`IOCTL_STORAGE_QUERY_PROPERTY` e `IOCTL_DISK_PERFORMANCE`).
+- **Registro de picos e relatórios HTML** *(opcional)*:
+  - Configurável em **Configurações → Monitoramento** (ativação, limiar de CPU %, intervalo de amostragem e retenção em dias).
+  - Persiste amostras acima do limiar em arquivos diários JSONL (`uso/uso-YYYY-MM-DD.jsonl`), enriquecidos com o Top 10 de processos e o consumo do próprio PMW.
+  - Gera **relatórios HTML standalone** por dia, consolidando episódios de pico e ranking de processos, abrindo o arquivo diretamente no navegador.
+
+---
+
+## Instalação rápida
+
+O PMW é distribuído como pacote **self-contained** — não é necessário instalar o .NET runtime. Em produção, a aplicação roda na porta **`2025`** e verifica novos releases automaticamente pela barra superior, permitindo atualizar pela própria interface ou pelo comando `pmw update` (sempre com backup automático dos binários e dos dados JSON).
 
 ### Linux
 
@@ -119,159 +125,151 @@ Os dados são salvos em arquivos JSON em `%APPDATA%\PMW\Banco\`.
 curl -sL https://raw.githubusercontent.com/wallaceSW11/ProjectManagerWeb/main/bootstrap.sh | bash
 ```
 
-O script instala dependências, baixa o último release e configura o serviço systemd.
-
-**Comandos:**
+O script verifica dependências (`curl`, `unzip`, `git`), baixa o último release, instala os binários em `/opt/pmw`, os scripts em `/opt/pmw-tools`, configura o serviço `systemd --user` e cria o comando global `pmw`.
 
 ```bash
-pmw start     # Inicia o serviço
+pmw start     # Inicia o serviço systemd
 pmw stop      # Para o serviço
-pmw restart   # Reinicia
-pmw status    # Status
-pmw logs      # Logs em tempo real
-pmw update    # Atualiza com backup automático
+pmw restart   # Reinicia o serviço
+pmw status    # Exibe status do serviço
+pmw logs      # Acompanha logs em tempo real (journalctl)
+pmw update    # Faz backup (app + Banco) e atualiza para o último release
 ```
 
 Acesse: [http://localhost:2025](http://localhost:2025)
 
 ### Windows
 
-Abra o **PowerShell** como administrador e execute:
+Execute no **PowerShell**:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Command "iwr -Uri 'https://raw.githubusercontent.com/wallaceSW11/ProjectManagerWeb/main/bootstrap.ps1' -OutFile '$env:TEMP\bootstrap.ps1'; & '$env:TEMP\bootstrap.ps1'"
+irm https://raw.githubusercontent.com/wallaceSW11/ProjectManagerWeb/main/bootstrap.ps1 -OutFile "$env:TEMP\bootstrap.ps1"; & "$env:TEMP\bootstrap.ps1"
 ```
 
-**Comandos:**
+Por padrão a instalação ocorre em `C:\inetpub\wwwroot\PMW` (aceita `-Pasta "C:\outro\caminho"`), solicita elevação administrativa automaticamente quando necessário, cria a regra de firewall para a porta `2025` (permitindo acesso do celular na rede local) e registra o comando global `pmw`.
 
 ```powershell
-pmw start     # Inicia o PMW em segundo plano
+pmw start     # Inicia o PMW em segundo plano (sem janela de console)
 pmw stop      # Para o PMW
-pmw restart   # Reinicia
-pmw status    # Mostra se está rodando
-pmw update    # Atualiza com backup automático
+pmw restart   # Reinicia o PMW
+pmw status    # Mostra se está em execução e o PID
+pmw update    # Faz backup (app + Banco) e atualiza para o último release
 ```
 
 Acesse: [http://localhost:2025](http://localhost:2025)
 
-> O PMW é **self-contained** — não precisa instalar .NET runtime. Tudo já vem no pacote.
-
 ---
 
-## 💡 Como usar no dia a dia
+## Arquitetura e stack
 
-```
-1. Configura o diretório raiz de trabalho
-2. Cadastra seus repositórios com os comandos dos projetos
-3. Na tela principal, navega pelas pastas
-4. Marca os projetos que quer iniciar
-5. Clica em "Executar" — todos sobem em paralelo
-6. Precisa deployar? Vai em Sites IIS → Deploy → Pronto
-```
+| Camada | Tecnologias |
+| --- | --- |
+| **Frontend** | Vue 3, TypeScript, Vuetify 3, Pinia, Vue Router, Axios, Vite, `vite-plugin-pwa`, pnpm |
+| **Backend** | .NET 9, ASP.NET Core (REST + WebSockets + SPA estática embarcada) |
+| **Testes** | xUnit, FluentAssertions, NSubstitute, Coverlet |
+| **Persistência** | Arquivos JSON com controle de concorrência (`SemaphoreSlim`) e migrations próprias no startup |
+| **Infraestrutura** | Linux: `systemd --user` + Bash (`/opt/pmw-tools`) · Windows: PowerShell + VBS (`PMW-Tools`) |
 
-Exemplo real: você tem 5 microsserviços em repositórios diferentes.  
-Com o PMW você clona todos, instala dependências, inicia em dev e abre na IDE em **menos de 30 segundos**.
+### Persistência local
 
----
+Todos os dados ficam em arquivos JSON (`repositorios.json`, `pastas.json`, `IDEs.json`, `SiteIIS.json`, `Configuracao.json`, `migrations.json` e subpastas `uso/` e `deploy-logs/`):
 
-## 📁 Estrutura do projeto
+| Ambiente | Linux | Windows |
+| --- | --- | --- |
+| **Produção** | `~/.config/PMW/Banco` | `%APPDATA%\PMW\Banco` |
+| **Desenvolvimento** | `~/.config/PMW/Banco_Dev` | `%APPDATA%\PMW\Banco_Dev` |
 
-```
+> Em `Development`, se `Banco_Dev` ainda não existir e `Banco` existir, o backend copia automaticamente os dados de produção para `Banco_Dev` no startup — permitindo testar alterações sem risco de corromper sua base real.
+
+### Estrutura do repositório
+
+```text
 ProjectManagerWeb/
-├── frontend/                # Vue 3 SPA
+├── frontend/                   # SPA Vue 3 + TypeScript + Vuetify 3 + Pinia (PWA)
+│   └── src/
+│       ├── views/              # Pastas, Repositórios, IDEs, Sites IIS, Configuração, Monitoramento
+│       ├── components/         # Componentes organizados por domínio
+│       ├── stores/             # Pinia (Options API)
+│       ├── services/           # Camada HTTP/WebSocket
+│       ├── models/             # Models com constructor + toDTO()
+│       ├── composables/        # Composables reutilizáveis
+│       └── types/              # Interfaces TypeScript
+├── backend/                    # API .NET 9 (serve também o frontend buildado em produção)
 │   ├── src/
-│   │   ├── views/           # Telas (Pastas, Repositórios, Configuração, Sites, IDEs, Monitoramento)
-│   │   ├── components/      # Componentes por domínio
-│   │   ├── stores/          # Pinia (Options API)
-│   │   ├── services/        # Camada de API (Axios)
-│   │   ├── models/          # Classes com constructor + toDTO()
-│   │   ├── types/           # Interfaces TypeScript
-│   │   └── composables/     # Composables reutilizáveis
-│   └── package.json
-│
-├── backend/                 # .NET 9 Web API
-│   ├── src/
-│   │   ├── Controllers/     # Endpoints REST
-│   │   ├── Services/        # Lógica de negócio + JsonServices
-│   │   ├── DTOs/            # Records de request/response
-│   │   └── Utils/           # PathHelper, ShellExecute
-│   └── ProjectManagerWeb.csproj
-│
-├── infra/                   # Scripts de deploy e gerenciamento
-│   ├── pmw.sh               # Linux: gerenciamento
-│   ├── pmw.service           # Linux: systemd user service
-│   ├── pmw.ps1              # Windows: gerenciamento
-│   ├── pmw-start.vbs        # Windows: inicialização sem console
-│   └── pmw-start.bat        # Windows: atalho para o .vbs
-│
-├── bootstrap.sh             # Instalação do zero no Linux
-├── bootstrap.ps1            # Instalação do zero no Windows
-├── .github/workflows/       # CI/CD — GitHub Actions
-└── README.md
+│   │   ├── Controllers/        # Endpoints REST e WebSocket
+│   │   ├── Services/           # Regras de negócio, JsonServices, Deploy IIS, Monitoramento e Uso
+│   │   ├── DTOs/               # Contratos de entrada e saída
+│   │   └── Utils/              # PathHelper, IShellProvider (Windows/Linux) e emuladores de terminal
+│   └── tests/                  # Suíte de testes unitários xUnit
+├── infra/                      # Scripts de instalação, serviço systemd e gestão Windows/Linux
+├── docs/                       # Documentação técnica aprofundada por plataforma
+├── .github/workflows/          # CI, validação de infra e release automatizado
+├── bootstrap.sh                # Instalador Linux
+└── bootstrap.ps1               # Instalador Windows
 ```
+
+### Documentação técnica complementar
+
+- [docs/monitoramento-fluxo.md](docs/monitoramento-fluxo.md) — detalhes de coleta por plataforma (WMI, IOCTL, `/proc`, `/sys`, SPD DDR4) e registro de uso.
+- [docs/arquitetura-terminais-linux.md](docs/arquitetura-terminais-linux.md) — arquitetura de emuladores Linux e guia para adicionar novos terminais.
+- [infra/README.md](infra/README.md) — estrutura de diretórios e fluxos de instalação, atualização e backup.
 
 ---
 
-## 🛠️ Desenvolvimento local
+## Desenvolvimento local
 
 ### Pré-requisitos
 
 - [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
-- [Node.js](https://nodejs.org/) + [pnpm](https://pnpm.io/installation)
-- IIS — apenas para testar deploy
+- [Node.js 22+](https://nodejs.org/) e [pnpm 10+](https://pnpm.io/installation)
+- IIS *(opcional, apenas para testar o módulo de deploy no Windows)*
 
-### Setup
+### Executando o projeto
 
 ```bash
 git clone https://github.com/wallaceSW11/ProjectManagerWeb.git
 cd ProjectManagerWeb
+```
 
-# Frontend (porta 5173)
+Em dois terminais separados:
+
+```bash
+# Backend (http://localhost:2024)
+dotnet run --project backend/ProjectManagerWeb.csproj
+```
+
+```bash
+# Frontend (http://localhost:5173)
 cd frontend
 pnpm install
 pnpm run dev
-
-# Backend (porta 2024)
-cd ../backend
-dotnet restore
-dotnet run
 ```
 
-Acesse: [http://localhost:5173](http://localhost:5173)
-
----
-
-## 🔄 CI/CD e build
-
-O build é feito via **GitHub Actions** em push para `main`:
-
-1. **Frontend:** `pnpm install --frozen-lockfile` + `pnpm run build`
-2. **Backend:**
-   - **Windows:** `dotnet publish -c Release -r win-x64 --self-contained true`
-   - **Linux:** `dotnet publish -c Release -r linux-x64 --self-contained true`
-3. **Artefatos:** `PMW_Windows_*.zip` e `PMW_Linux_*.zip` publicados no GitHub Releases
-
-Build manual:
+### Validação e testes
 
 ```bash
-# Frontend
-cd frontend && pnpm run build
+# Frontend — formatação e checagem de tipos
+cd frontend
+pnpm run format:check
+pnpm run type-check
+pnpm run build
 
-# Backend
-cd ../backend && dotnet build
+# Backend — build e suíte de testes unitários
+dotnet build backend/ProjectManagerWeb.csproj
+dotnet test backend/tests/ProjectManagerWeb.Tests/ProjectManagerWeb.Tests.csproj
 ```
-
-### Atualização
-
-| | Primeira instalação | Atualização |
-|---|---|---|
-| **Linux** | `curl ... \| bash` | `pmw update` |
-| **Windows** | `bootstrap.ps1` | `pmw update` |
-
-> Ambos fazem **backup automático** antes de atualizar.
 
 ---
 
-## 📄 Licença
+## CI/CD e releases
 
-Este projeto é de uso pessoal e distribuído sob licença MIT.
+Os workflows em [.github/workflows](.github/workflows) automatizam validação, testes e empacotamento multiplataforma:
+
+- **Pull Requests (`ci.yml`)**: valida sintaxe de todos os scripts Bash e PowerShell (`validate-infra.yml`), executa `pnpm run build` (com `vue-tsc`), compila o backend e roda a suíte de testes .NET com publicação automática da **cobertura de linhas** no PR.
+- **Push na `main` (`release.yml`)**: valida scripts de infra, incrementa automaticamente a versão em `frontend/package.json` e `backend/ProjectManagerWeb.csproj`, executa os testes, gera o build do frontend embarcado no backend, publica binários **self-contained** para `win-x64` e `linux-x64` e cria o release no GitHub com os artefatos `PMW_Windows_<versão>.zip` e `PMW_Linux_<versão>.zip`.
+
+---
+
+## Licença
+
+Distribuído sob a licença **MIT**.
