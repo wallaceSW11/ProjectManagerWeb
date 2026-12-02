@@ -272,4 +272,4 @@ Os workflows em [.github/workflows](.github/workflows) automatizam validação, 
 
 ## Licença
 
-Distribuído sob a licença **MIT**.
+Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais detalhes.
