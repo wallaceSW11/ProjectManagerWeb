@@ -80,5 +80,17 @@ public class TopProcessosCpuTests
 
             processos.Should().BeEmpty();
         }
+
+        [Fact]
+        public void Deve_retornar_percentual_zero_quando_delta_de_cpu_eh_negativo()
+        {
+            var anterior = CriarAmostras((1, "app", 10.0));
+            var atual = CriarAmostras((1, "app", 2.0));
+
+            var processos = TopProcessosCpu.Calcular(anterior, atual, 4, 10);
+
+            processos.Should().ContainSingle();
+            processos[0].Percentual.Should().Be(0);
+        }
     }
 }

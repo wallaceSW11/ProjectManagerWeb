@@ -39,14 +39,8 @@ internal class WindowsDiscoIOColetor : IDiscoIOColetor
         out uint lpBytesReturned,
         IntPtr lpOverlapped);
 
-    private readonly List<SafeFileHandle> _discos = [];
+    private readonly List<EstadoDisco> _discos = [];
     private readonly Stopwatch _cronometro = Stopwatch.StartNew();
-    private long _bytesLidosAnterior;
-    private long _bytesEscritosAnterior;
-    private long _tempoLeituraAnterior;
-    private long _tempoEscritaAnterior;
-    private long _leiturasAnterior;
-    private bool _possuiAmostraAnterior;
 
     public WindowsDiscoIOColetor()
     {
@@ -62,69 +56,66 @@ internal class WindowsDiscoIOColetor : IDiscoIOColetor
                 IntPtr.Zero);
 
             if (!disco.IsInvalid)
-                _discos.Add(disco);
+                _discos.Add(new EstadoDisco(disco));
         }
     }
 
     public (long? leituraBytesPorSegundo, long? escritaBytesPorSegundo, double? atividadePercentual, double? latenciaLeituraMs) ObterMetricas()
     {
-        var (bytesLidos, bytesEscritos, tempoLeitura, tempoEscrita, leituras) = LerTotais();
+        if (_discos.Count == 0)
+            return (null, null, null, null);
+
         var decorridoSegundos = _cronometro.Elapsed.TotalSeconds;
         _cronometro.Restart();
 
-        if (!_possuiAmostraAnterior)
-        {
-            SalvarAmostra(bytesLidos, bytesEscritos, tempoLeitura, tempoEscrita, leituras);
-            return (null, null, null, null);
-        }
-
-        var deltaBytesLidos = Math.Max(0, bytesLidos - _bytesLidosAnterior);
-        var deltaBytesEscritos = Math.Max(0, bytesEscritos - _bytesEscritosAnterior);
-        var deltaTempoLeitura = Math.Max(0, tempoLeitura - _tempoLeituraAnterior);
-        var deltaTempoEscrita = Math.Max(0, tempoEscrita - _tempoEscritaAnterior);
-        var deltaLeituras = Math.Max(0, leituras - _leiturasAnterior);
-        SalvarAmostra(bytesLidos, bytesEscritos, tempoLeitura, tempoEscrita, leituras);
-
-        if (decorridoSegundos <= 0)
-            return (null, null, null, null);
-
-        var leitura = (long)(deltaBytesLidos / decorridoSegundos);
-        var escrita = (long)(deltaBytesEscritos / decorridoSegundos);
-        var atividade = Math.Clamp(
-            (deltaTempoLeitura + deltaTempoEscrita) / (decorridoSegundos * UnidadesPorSegundo) * 100.0,
-            0.0,
-            100.0);
-        var latencia = deltaLeituras > 0
-            ? deltaTempoLeitura / (double)deltaLeituras / UnidadesPorMilissegundo
-            : (double?)null;
-
-        return (leitura, escrita, atividade, latencia);
-    }
-
-    private (long bytesLidos, long bytesEscritos, long tempoLeitura, long tempoEscrita, long leituras) LerTotais()
-    {
-        long bytesLidos = 0;
-        long bytesEscritos = 0;
-        long tempoLeitura = 0;
-        long tempoEscrita = 0;
-        long leituras = 0;
+        long totalBytesLidos = 0;
+        long totalBytesEscritos = 0;
+        long totalTempoLeitura = 0;
+        long totalLeituras = 0;
+        double maiorAtividade = 0;
+        var possuiCalculo = false;
 
         var buffer = Marshal.AllocHGlobal(TamanhoDiskPerformance);
         try
         {
             foreach (var disco in _discos)
             {
-                if (!DeviceIoControl(disco, IoctlDiskPerformance, IntPtr.Zero, 0, buffer, TamanhoDiskPerformance, out var retornado, IntPtr.Zero))
+                var leituraAtual = LerDisco(disco.Handle, buffer);
+                if (leituraAtual is null)
                     continue;
 
-                if (retornado < TamanhoDiskPerformance)
+                var atual = leituraAtual.Value;
+                if (!disco.PossuiAmostraAnterior)
+                {
+                    disco.Salvar(atual);
+                    continue;
+                }
+
+                var deltaBytesLidos = Math.Max(0, atual.BytesLidos - disco.BytesLidosAnterior);
+                var deltaBytesEscritos = Math.Max(0, atual.BytesEscritos - disco.BytesEscritosAnterior);
+                var deltaTempoLeitura = Math.Max(0, atual.TempoLeitura - disco.TempoLeituraAnterior);
+                var deltaTempoEscrita = Math.Max(0, atual.TempoEscrita - disco.TempoEscritaAnterior);
+                var deltaTempoOcioso = Math.Max(0, atual.TempoOcioso - disco.TempoOciosoAnterior);
+                var deltaLeituras = Math.Max(0, atual.Leituras - disco.LeiturasAnterior);
+                disco.Salvar(atual);
+
+                if (decorridoSegundos <= 0)
                     continue;
 
-                bytesLidos += Marshal.ReadInt64(buffer, 0);
-                bytesEscritos += Marshal.ReadInt64(buffer, 8);
-                tempoLeitura += Marshal.ReadInt64(buffer, 16);
-                tempoEscrita += Marshal.ReadInt64(buffer, 24);
-                leituras += (uint)Marshal.ReadInt32(buffer, 40);
+                possuiCalculo = true;
+                totalBytesLidos += deltaBytesLidos;
+                totalBytesEscritos += deltaBytesEscritos;
+                totalTempoLeitura += deltaTempoLeitura;
+                totalLeituras += deltaLeituras;
+
+                var atividadeDisco = CalcularAtividade(
+                    deltaBytesLidos,
+                    deltaBytesEscritos,
+                    deltaTempoLeitura,
+                    deltaTempoEscrita,
+                    deltaTempoOcioso,
+                    decorridoSegundos);
+                maiorAtividade = Math.Max(maiorAtividade, atividadeDisco);
             }
         }
         finally
@@ -132,16 +123,80 @@ internal class WindowsDiscoIOColetor : IDiscoIOColetor
             Marshal.FreeHGlobal(buffer);
         }
 
-        return (bytesLidos, bytesEscritos, tempoLeitura, tempoEscrita, leituras);
+        if (!possuiCalculo || decorridoSegundos <= 0)
+            return (null, null, null, null);
+
+        var leitura = (long)(totalBytesLidos / decorridoSegundos);
+        var escrita = (long)(totalBytesEscritos / decorridoSegundos);
+        var latencia = totalLeituras > 0
+            ? totalTempoLeitura / (double)totalLeituras / UnidadesPorMilissegundo
+            : (double?)null;
+
+        return (leitura, escrita, maiorAtividade, latencia);
     }
 
-    private void SalvarAmostra(long bytesLidos, long bytesEscritos, long tempoLeitura, long tempoEscrita, long leituras)
+    internal static double CalcularAtividade(
+        long deltaBytesLidos,
+        long deltaBytesEscritos,
+        long deltaTempoLeitura,
+        long deltaTempoEscrita,
+        long deltaTempoOcioso,
+        double decorridoSegundos)
     {
-        _bytesLidosAnterior = bytesLidos;
-        _bytesEscritosAnterior = bytesEscritos;
-        _tempoLeituraAnterior = tempoLeitura;
-        _tempoEscritaAnterior = tempoEscrita;
-        _leiturasAnterior = leituras;
-        _possuiAmostraAnterior = true;
+        if (deltaBytesLidos == 0 && deltaBytesEscritos == 0 && deltaTempoLeitura + deltaTempoEscrita == 0)
+            return 0.0;
+
+        if (deltaTempoOcioso > 0)
+            return Math.Clamp((1.0 - deltaTempoOcioso / (decorridoSegundos * UnidadesPorSegundo)) * 100.0, 0.0, 100.0);
+
+        return Math.Clamp((deltaTempoLeitura + deltaTempoEscrita) / (decorridoSegundos * UnidadesPorSegundo) * 100.0, 0.0, 100.0);
+    }
+
+    private static AmostraDisco? LerDisco(SafeFileHandle handle, IntPtr buffer)
+    {
+        if (!DeviceIoControl(handle, IoctlDiskPerformance, IntPtr.Zero, 0, buffer, TamanhoDiskPerformance, out var retornado, IntPtr.Zero))
+            return null;
+
+        if (retornado < TamanhoDiskPerformance)
+            return null;
+
+        return new AmostraDisco(
+            Marshal.ReadInt64(buffer, 0),
+            Marshal.ReadInt64(buffer, 8),
+            Marshal.ReadInt64(buffer, 16),
+            Marshal.ReadInt64(buffer, 24),
+            Marshal.ReadInt64(buffer, 32),
+            (uint)Marshal.ReadInt32(buffer, 40));
+    }
+
+    private readonly record struct AmostraDisco(
+        long BytesLidos,
+        long BytesEscritos,
+        long TempoLeitura,
+        long TempoEscrita,
+        long TempoOcioso,
+        long Leituras);
+
+    private sealed class EstadoDisco(SafeFileHandle handle)
+    {
+        public SafeFileHandle Handle { get; } = handle;
+        public long BytesLidosAnterior { get; private set; }
+        public long BytesEscritosAnterior { get; private set; }
+        public long TempoLeituraAnterior { get; private set; }
+        public long TempoEscritaAnterior { get; private set; }
+        public long TempoOciosoAnterior { get; private set; }
+        public long LeiturasAnterior { get; private set; }
+        public bool PossuiAmostraAnterior { get; private set; }
+
+        public void Salvar(AmostraDisco amostra)
+        {
+            BytesLidosAnterior = amostra.BytesLidos;
+            BytesEscritosAnterior = amostra.BytesEscritos;
+            TempoLeituraAnterior = amostra.TempoLeitura;
+            TempoEscritaAnterior = amostra.TempoEscrita;
+            TempoOciosoAnterior = amostra.TempoOcioso;
+            LeiturasAnterior = amostra.Leituras;
+            PossuiAmostraAnterior = true;
+        }
     }
 }

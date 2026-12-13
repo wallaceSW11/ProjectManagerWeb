@@ -8,7 +8,8 @@ public class UsoRecursosService(
     ConfiguracaoService configuracaoService,
     UsoJsonService usoJsonService,
     IProcessosColetor processosColetor,
-    ILogger<UsoRecursosService> logger) : IHostedService
+    ILogger<UsoRecursosService> logger,
+    ICpuRamColetor? cpuRamColetor = null) : IHostedService
 {
     private static readonly TimeSpan IntervaloVigia = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan IntervaloFlush = TimeSpan.FromSeconds(60);
@@ -220,7 +221,7 @@ public class UsoRecursosService(
     private int RetencaoDias() =>
         configuracaoService.ConfiguracaoEmCache?.UsoRecursos?.RetencaoDias ?? RetencaoPadraoDias;
 
-    private static UsoAmostraDTO MontarAmostra(MonitoramentoSnapshotDTO snapshot, int coletaMs, DateTimeOffset agora) =>
+    private UsoAmostraDTO MontarAmostra(MonitoramentoSnapshotDTO snapshot, int coletaMs, DateTimeOffset agora) =>
         new(
             agora,
             snapshot.CpuPercentual,
@@ -243,6 +244,10 @@ public class UsoRecursosService(
         return Math.Round(snapshot.RamUsadaBytes.Value * 100.0 / snapshot.RamTotalBytes.Value, 1);
     }
 
-    private static string MetricaCpuAtual() =>
-        OperatingSystem.IsWindows() ? MetricaCpuUtility : MetricaCpuTempo;
+    private string MetricaCpuAtual()
+    {
+        var metrica = cpuRamColetor?.ObterMetricaCpu();
+        if (!string.IsNullOrWhiteSpace(metrica)) return metrica;
+        return OperatingSystem.IsWindows() ? MetricaCpuUtility : MetricaCpuTempo;
+    }
 }

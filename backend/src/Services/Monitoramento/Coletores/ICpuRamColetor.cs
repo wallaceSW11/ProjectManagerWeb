@@ -8,6 +8,7 @@ public interface ICpuRamColetor
     double? ObterCpuTemperaturaCelsius();
     double? ObterDiscoTemperaturaCelsius();
     double? ObterCpuPercentual();
+    string ObterMetricaCpu() => OperatingSystem.IsWindows() ? "utility" : "processor-time";
     double? ObterRamVelocidadeMhz();
     (long total, long disponivel) ObterMemoria();
     (long total, long usado) ObterSwap();

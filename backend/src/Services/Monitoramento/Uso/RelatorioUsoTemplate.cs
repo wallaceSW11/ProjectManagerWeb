@@ -240,7 +240,7 @@ const textoRam = registro => {
 };
 
 const rotulosMetricaCpu = {
-  utility: "Utility (Gerenciador de Tarefas)",
+  utility: "Utility (escalado por frequência)",
   "processor-time": "Tempo de processador"
 };
 

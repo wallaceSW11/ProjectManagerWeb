@@ -26,6 +26,8 @@ Regras do ciclo:
 - Novo coletor: implementar `IColetorMetricas`, adicionar campos opcionais em `MonitoramentoSnapshotDTO` e registrar no `ColetorComposto` em `backend/Program.cs`.
 - Swap é exclusivo do Linux (Windows retorna nulo e o frontend oculta o bloco).
 - Coletores por plataforma são registrados via `OperatingSystem.IsWindows()` no `Program.cs`.
+- No Windows, `WindowsCpuRamColetor` detecta o build real (`CurrentBuild` no Registry) para escolher `Processor Information\% Processor Time` no Windows 11 24H2+ (build `>= 26100`) ou `% Processor Utility` em builds anteriores, com fallback para `GetSystemTimes`, e expõe a métrica ativa via `ICpuRamColetor.ObterMetricaCpu()`.
+- `WindowsDiscoIOColetor` calcula a atividade % por disco via `100 - % IdleTime` (`IOCTL_DISK_PERFORMANCE`), evitando inflação por filas paralelas em SSDs NVMe.
 
 ### Frontend
 
@@ -40,7 +42,7 @@ Subsistema configurável em Configurações → aba Monitoramento (`Configuracao
 ### Coleta e persistência em JSONL
 
 - `UsoRecursosService` (`IHostedService`):
-  - Recebe snapshots de `MonitoramentoService.LoopColetaAsync()` via `Registrar(snapshot, coletaMs)`.
+  - Recebe snapshots de `MonitoramentoService.LoopColetaAsync()` via `Registrar(snapshot, coletaMs)` e grava `MetricaCpu` obtida de `ICpuRamColetor.ObterMetricaCpu()` (`utility` ou `processor-time`).
   - Só registra se `UsoRecursos.Ativo == true`, `CpuPercentual >= LimiarCpuPercentual` e respeitando `IntervaloRegistroSegundos` (com tolerância de 250ms).
   - Buffer em memória enriquecido a cada 30s (`VigiarAsync`) com top 10 processos (`TopProcessosCpu`) e CPU consumida pelo próprio processo PMW (`PmwCpu`).
   - Flush para disco a cada 60s, ao atingir 300 amostras, ao desconectar o último socket ou no `StopAsync`.
