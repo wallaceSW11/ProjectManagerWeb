@@ -30,7 +30,7 @@ public class UsoRecursosServiceTests : IDisposable
             Directory.Delete(_tempPath, true);
     }
 
-    private async Task<UsoRecursosService> CriarServicoAsync(UsoRecursosDTO uso)
+    private async Task<UsoRecursosService> CriarServicoAsync(UsoRecursosDTO uso, ICpuRamColetor? cpuRamColetor = null)
     {
         await _configuracaoService.SalvarConfiguracaoAsync(new ConfiguracaoRequestDTO(UsoRecursos: uso));
 
@@ -38,7 +38,8 @@ public class UsoRecursosServiceTests : IDisposable
             _configuracaoService,
             _usoJsonService,
             _processosColetor,
-            Substitute.For<ILogger<UsoRecursosService>>());
+            Substitute.For<ILogger<UsoRecursosService>>(),
+            cpuRamColetor);
     }
 
     private static MonitoramentoSnapshotDTO CriarSnapshot(
@@ -145,6 +146,22 @@ public class UsoRecursosServiceTests : IDisposable
 
             var amostra = (await LerHojeAsync()).Should().ContainSingle().Subject;
             amostra.MetricaCpu.Should().Be(OperatingSystem.IsWindows() ? "utility" : "processor-time");
+        }
+
+        [Theory]
+        [InlineData("processor-time")]
+        [InlineData("utility")]
+        public async Task Deve_registrar_metrica_de_cpu_do_coletor_quando_configurado(string metricaEsperada)
+        {
+            var coletor = Substitute.For<ICpuRamColetor>();
+            coletor.ObterMetricaCpu().Returns(metricaEsperada);
+            var sut = await CriarServicoAsync(UsoAtivo(), coletor);
+
+            sut.Registrar(CriarSnapshot(cpu: 95), 100);
+            await sut.FlushAsync();
+
+            var amostra = (await LerHojeAsync()).Should().ContainSingle().Subject;
+            amostra.MetricaCpu.Should().Be(metricaEsperada);
         }
 
         [Fact]

@@ -321,6 +321,8 @@ internal class LinuxCpuRamColetor : ICpuRamColetor
         return null;
     }
 
+    public string ObterMetricaCpu() => "processor-time";
+
     public double? ObterCpuPercentual()
     {
         var amostra = LerAmostraCpu();

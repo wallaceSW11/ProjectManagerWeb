@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace ProjectManagerWeb.src.Services.Monitoramento.Coletores;
@@ -11,8 +12,12 @@ internal class WindowsCpuRamColetor(ILogger<WindowsCpuRamColetor> logger) : ICpu
 {
     private const string CategoriaInformacaoProcessador = "Processor Information";
     private const string ContadorUtilidadeProcessador = "% Processor Utility";
+    private const string ContadorTempoProcessador = "% Processor Time";
     private const string ContadorDesempenhoProcessador = "% Processor Performance";
     private const string InstanciaTotal = "_Total";
+    private const string MetricaCpuUtility = "utility";
+    private const string MetricaCpuTempo = "processor-time";
+    private const int BuildWindows11_24H2 = 26100;
     private const string EscopoWmiRaiz = @"root\WMI";
     private const string ConsultaTemperaturaMsAcpi = "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature";
     private const string ConsultaTemperaturaPerf = "SELECT Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation";
@@ -78,9 +83,11 @@ internal class WindowsCpuRamColetor(ILogger<WindowsCpuRamColetor> logger) : ICpu
     [DllImport("kernel32.dll")]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
 
+    private readonly bool _usarTempoProcessadorPorVersao = UsarTempoProcessadorParaBuild(ObterBuildWindows());
     private PerformanceCounter? _contadorPerformanceProcessor;
-    private PerformanceCounter? _contadorUtilidadeProcessor;
-    private bool _utilidadeProcessorIndisponivel;
+    private PerformanceCounter? _contadorCpu;
+    private bool _possuiAmostraContadorCpu;
+    private bool _contadorCpuIndisponivel;
     private string? _sistemaOperacional;
     private string? _nomeCpu;
     private int? _clockMaxMhz;
@@ -302,32 +309,67 @@ internal class WindowsCpuRamColetor(ILogger<WindowsCpuRamColetor> logger) : ICpu
         return ConsultarInteiroUnico("SELECT Speed FROM Win32_PhysicalMemory", "Speed");
     }
 
-    public double? ObterCpuPercentual()
-    {
-        var utilidade = LerUtilidadeProcessador();
-        if (utilidade is not null)
-            return utilidade.Value;
+    public string ObterMetricaCpu() =>
+        ObterMetricaCpuPara(_usarTempoProcessadorPorVersao || _contadorCpuIndisponivel);
 
-        return LerCpuPercentualPorTempos();
-    }
+    internal static bool UsarTempoProcessadorParaBuild(int buildWindows) =>
+        buildWindows >= BuildWindows11_24H2;
 
-    private double? LerUtilidadeProcessador()
+    internal static string ObterNomeContadorCpu(int buildWindows) =>
+        UsarTempoProcessadorParaBuild(buildWindows)
+            ? ContadorTempoProcessador
+            : ContadorUtilidadeProcessador;
+
+    internal static string ObterMetricaCpuPara(bool usarTempoProcessador) =>
+        usarTempoProcessador ? MetricaCpuTempo : MetricaCpuUtility;
+
+    public double? ObterCpuPercentual() =>
+        LerContadorCpu() ?? LerCpuPercentualPorTempos();
+
+    private double? LerContadorCpu()
     {
-        if (_utilidadeProcessorIndisponivel)
+        if (_contadorCpuIndisponivel)
             return null;
+
+        var nomeContador = _usarTempoProcessadorPorVersao
+            ? ContadorTempoProcessador
+            : ContadorUtilidadeProcessador;
 
         try
         {
-            _contadorUtilidadeProcessor ??= new PerformanceCounter(CategoriaInformacaoProcessador, ContadorUtilidadeProcessador, InstanciaTotal);
-            var utilidade = _contadorUtilidadeProcessor.NextValue();
-            return utilidade > 0 ? Math.Min(utilidade, 100f) : null;
+            _contadorCpu ??= new PerformanceCounter(CategoriaInformacaoProcessador, nomeContador, InstanciaTotal);
+            var valor = _contadorCpu.NextValue();
+            if (!_possuiAmostraContadorCpu)
+            {
+                _possuiAmostraContadorCpu = true;
+                return null;
+            }
+
+            return Math.Clamp((double)valor, 0.0, 100.0);
         }
         catch (Exception ex)
         {
-            _utilidadeProcessorIndisponivel = true;
-            logger.LogWarning(ex, "Contador '% Processor Utility' indisponível; exibindo % Processor Time de GetSystemTimes");
+            _contadorCpuIndisponivel = true;
+            logger.LogWarning(ex, "Contador '{Contador}' indisponível; exibindo % Processor Time de GetSystemTimes", nomeContador);
             return null;
         }
+    }
+
+    private static int ObterBuildWindows()
+    {
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var chave = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            var valor = chave?.GetValue("CurrentBuild") ?? chave?.GetValue("CurrentBuildNumber");
+            if (int.TryParse(valor?.ToString(), out var build) && build > 0)
+                return build;
+        }
+        catch
+        {
+        }
+
+        return Environment.OSVersion.Version.Build;
     }
 
     private double? LerCpuPercentualPorTempos()
@@ -350,10 +392,10 @@ internal class WindowsCpuRamColetor(ILogger<WindowsCpuRamColetor> logger) : ICpu
         _kernelAnterior = kernel;
         _userAnterior = user;
 
-        if (deltaTotal == 0)
+        if (deltaTotal <= 0)
             return null;
 
-        return (1.0 - (double)deltaIdle / deltaTotal) * 100.0;
+        return Math.Clamp((1.0 - (double)deltaIdle / deltaTotal) * 100.0, 0.0, 100.0);
     }
 
     public (long total, long disponivel) ObterMemoria()
