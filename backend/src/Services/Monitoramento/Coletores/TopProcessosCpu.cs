@@ -22,7 +22,7 @@ public static class TopProcessosCpu
                 continue;
 
             var deltaSegundos = par.Value.CpuSegundos - amostraAnterior.CpuSegundos;
-            var percentual = Math.Clamp(deltaSegundos / decorridoSegundos / nucleos * 100.0, 0.0, 100.0);
+            var percentual = Math.Max(0.0, deltaSegundos / decorridoSegundos / nucleos * 100.0);
             processos.Add(new ProcessoInfoDTO(par.Value.Nome, percentual, null));
         }
 

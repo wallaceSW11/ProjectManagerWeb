@@ -92,17 +92,5 @@ public class TopProcessosCpuTests
             processos.Should().ContainSingle();
             processos[0].Percentual.Should().Be(0);
         }
-
-        [Fact]
-        public void Deve_limitar_percentual_em_cem_quando_uso_excede_capacidade_total()
-        {
-            var anterior = CriarAmostras((1, "app", 0));
-            var atual = CriarAmostras((1, "app", Environment.ProcessorCount * 8.0));
-
-            var processos = TopProcessosCpu.Calcular(anterior, atual, 4, 10);
-
-            processos.Should().ContainSingle();
-            processos[0].Percentual.Should().Be(100.0);
-        }
     }
 }
