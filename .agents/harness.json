@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "ProjectManagerWeb",
+    "slug": "pmw",
+    "codeLanguage": "pt-BR",
+    "uiLanguage": "pt-BR"
+  },
+  "git": {
+    "baseBranch": "main",
+    "allowedBranchPrefixes": ["PMW", "feature/", "fix/", "chore/"],
+    "ghUser": "wallaceSW11",
+    "ghRepo": "wallaceSW11/ProjectManagerWeb",
+    "restoreGhUser": "wallace-deeprocket",
+    "prLanguage": "pt-BR"
+  },
+  "commands": {
+    "backendBuild": "dotnet build backend/ProjectManagerWeb.csproj",
+    "backendTest": "dotnet test backend/tests/ProjectManagerWeb.Tests/ProjectManagerWeb.Tests.csproj --no-restore",
+    "frontendBuild": "pnpm --dir frontend run build",
+    "frontendFormat": "pnpm --dir frontend run format",
+    "frontendTypeCheck": "pnpm --dir frontend run type-check",
+    "frontendTest": null,
+    "e2eTest": null
+  },
+  "ecosystem": {
+    "indexFile": ".agents/rules/pmw-ecosystem.md",
+    "flowsDir": ".agents/ecosystem",
+    "flowMatchers": [
+      { "pattern": "(?:CloneController|CloneService|CloneGit|CloneModel|CloneRequestDTO)", "flow": ".agents/ecosystem/flow-clone.md" },
+      { "pattern": "(?:PastaController|PastaService|PastaJsonService|ComandoController|ComandoService|PastasView|CardPasta|PastaCadastro|PastasOcultas|PastaModel)", "flow": ".agents/ecosystem/flow-pastas.md" },
+      { "pattern": "(?:RepositorioController|RepositorioJsonService|RepositoriosView|RepositorioCadastro|RepositorioModel|ProjetoModel|MenuModel|CodigoTarefa|TarefasCadastro)", "flow": ".agents/ecosystem/flow-repositorios.md" },
+      { "pattern": "(?:IDEController|IDEJsonService|IDEsView|IDEModel|SelectPerfilIDE)", "flow": ".agents/ecosystem/flow-ides.md" },
+      { "pattern": "(?:SiteIIS|IISController|IISService|DeployIIS|SitesGerenciamento)", "flow": ".agents/ecosystem/flow-sitesiis.md" },
+      { "pattern": "(?:Monitoramento|UsoController|UsoRecursos|UsoJson|RelatorioUso|ProcessosService|Coletores/|stores/uso|usoService)", "flow": ".agents/ecosystem/flow-monitoramento.md" },
+      { "pattern": "(?:Configuracao|TerminalController|TerminalService|VersaoController|VersaoService|MigrationService|PathHelper|ShellProvider|Terminais/|stores/features|useVersaoStore)", "flow": ".agents/ecosystem/flow-configuracao-plataforma.md" }
+    ]
+  },
+  "landing": {
+    "enabled": false,
+    "paths": []
+  },
+  "agents": {
+    "reviewers": ["security-reviewer", "infra-reviewer"]
+  },
+  "guards": {
+    "backend": {
+      "enabled": true,
+      "pathPrefix": "backend/src/",
+      "requireIActionResult": true,
+      "disallowControllerJsonAccess": true
+    },
+    "frontend": {
+      "enabled": true,
+      "pathPrefix": "frontend/src/",
+      "disallowVDialog": false,
+      "disallowOutlinedVariant": false,
+      "disallowHtmlComments": true,
+      "eslintAutoFix": false
+    },
+    "infraFiles": [
+      "bootstrap.sh",
+      "bootstrap.ps1",
+      "Atualizar_PMW.ps1",
+      "infra/pmw.sh",
+      "infra/pmw.ps1"
+    ],
+    "extraDangerousPatterns": [
+      {
+        "pattern": "\\bpkill\\b[^\\n]*?\\s-[a-zA-Z]*f\\b",
+        "message": "pkill -f pode derrubar a instancia do PMW do usuario e todos os filhos (IDEs/terminais). Mate apenas pelo PID proprio."
+      },
+      {
+        "pattern": "\\b(?:pkill|killall)\\b[^\\n]*?\\b(?:ProjectManagerWeb|pmw|dotnet)\\b",
+        "flags": "i",
+        "message": "nunca matar PMW/dotnet por nome de processo (derruba IDEs e terminais abertos pelo usuario). Mate apenas pelo PID proprio."
+      },
+      {
+        "pattern": "\\bStop-Process\\b[^\\n]*?-Name\\s+[\"']?(?:ProjectManagerWeb|pmw|dotnet)\\b",
+        "flags": "i",
+        "message": "nunca encerrar PMW/dotnet por nome. Use o PID especifico do processo de teste."
+      }
+    ]
+  }
+}

@@ -64,8 +64,9 @@ git@github-wallacesw11:wallaceSW11/ProjectManagerWeb.git   → id_ed25519_wallac
 
 ## Navegação rápida (`.agents/`)
 
+- **Plugins centralizados (`forizi-core`, `stack-dotnet`, `stack-vue`)**: `.agents/plugins.json` (sincronizados de `~/.ai-framework`)
+- **Contrato de pipeline e guards**: `.agents/harness.json`
 - **Mapa de domínios e índice de fluxos**: `.agents/rules/pmw-ecosystem.md` (carregado sempre; aponta para todos os `.agents/ecosystem/flow-*.md`)
-- **Code style**: `.agents/rules/code-style-backend.md`, `.agents/rules/code-style-frontend.md`, `.agents/rules/ui-vuetify.md`
-- **Agentes**: `.agents/agents/` (`fullstack-dev`, `backend-dev`, `frontend-dev`, `infra-reviewer`, `testador`)
-- **Skills (`/nome`)**: `/pipeline`, `/testing`, `/validar-code-style`, `/criar-mr`, `/manter-docs`
-- **Hooks**: `.agents/hooks.json` (`block-dangerous`, `code-style-guard`, `doc-hint`)
+- **Overrides do PMW**: `.agents/rules/project-overrides.md` e `.agents/rules/ui-vuetify.md`
+- **Agentes**: `fullstack-dev` (orquestrador), `backend-dev`, `frontend-dev`, `security-reviewer`, `qa-engineer` + `infra-reviewer` (exclusivo PMW)
+- **Skills (`/nome`)**: `/pipeline`, `/code-review`, `/harness-guardian`, `/aprender`, `/validar-code-style`, `/criar-mr`, `/manter-docs`, `testing-dotnet`, `testing-vue`, `testing-e2e-playwright`, `qa-edge-cases`

@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "path": "~/.ai-framework/plugins",
+      "include_only": [
+        "forizi-core",
+        "stack-dotnet",
+        "stack-vue"
+      ],
+      "exclude": [
+        "agents/dba"
+      ]
+    }
+  ]
+}
