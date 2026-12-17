@@ -794,7 +794,12 @@
 
   const consultarPastasSelecionadasStorage = (): Record<string, string> => {
     const dados = localStorage.getItem(CHAVE_PASTA_SELECIONADA_POR_ABA);
-    return dados ? JSON.parse(dados) : {};
+    if (!dados) return {};
+    try {
+      return JSON.parse(dados);
+    } catch {
+      return {};
+    }
   };
 
   const consultarPastaSelecionadaDoStorage = (aba: string): string | null => {
@@ -923,8 +928,12 @@
 
   const consultarAcoesSelecionadas = (): any[] | null => {
     const acoes = localStorage.getItem(CHAVE_ACOES_SELECIONADAS);
-
-    return acoes ? JSON.parse(acoes) : null;
+    if (!acoes) return null;
+    try {
+      return JSON.parse(acoes);
+    } catch {
+      return null;
+    }
   };
 
   const executarMenu = async (pasta: IPasta, menuId: string): Promise<void> => {

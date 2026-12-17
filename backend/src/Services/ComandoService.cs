@@ -11,14 +11,14 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
     public async Task<bool> ExecutarComando(PastaRequestDTO pasta)
     {
         var repositorio = await repositorioJsonService.GetByIdAsync(pasta.RepositorioId) ?? throw new Exception("Repositório não encontrado");
-        var comandos = new List<(string Comando, string? Perfil, string? Complemento, bool SemInterface)>();
+        var comandos = new List<(string Comando, string? Perfil, string? Complemento, bool SemInterface, string? GitHubToken)>();
 
         foreach (var projeto in pasta.Projetos)
             await AdicionarComandosProjetoAsync(pasta.Diretorio, repositorio, projeto, comandos);
 
         try
         {
-            comandos.ForEach(c => shellExecutor.ExecutarComando(c.Comando, c.Perfil, repositorio.GitHubToken, c.Complemento, c.SemInterface));
+            comandos.ForEach(c => shellExecutor.ExecutarComando(c.Comando, c.Perfil, c.GitHubToken, c.Complemento, c.SemInterface));
         }
         catch
         {
@@ -36,7 +36,7 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
         string diretorioRaizPasta,
         RepositorioRequestDTO repositorioPrincipal,
         ProjetoDisponivelDTO projeto,
-        List<(string Comando, string? Perfil, string? Complemento, bool SemInterface)> comandos)
+        List<(string Comando, string? Perfil, string? Complemento, bool SemInterface, string? GitHubToken)> comandos)
     {
         var ehAgregado = projeto.IdentificadorRepositorioAgregado is not null;
         var repositorioAlvo = ehAgregado
@@ -63,19 +63,19 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
                 var comandoIniciar = precisaInstalar
                     ? $"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; {projetoCadastrado.Comandos.Iniciar};"
                     : $"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Iniciar}; ";
-                comandos.Add((comandoIniciar, projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                comandos.Add((comandoIniciar, projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false, repositorioAlvo.GitHubToken));
                 continue;
             }
 
             if (comando == ETipoComando.INSTALAR)
             {
-                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false, repositorioAlvo.GitHubToken));
                 continue;
             }
 
             if (comando == ETipoComando.BUILDAR)
             {
-                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Buildar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Buildar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false, repositorioAlvo.GitHubToken));
                 continue;
             }
 
@@ -94,7 +94,7 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
                         ? $"{ide.ComandoParaExecutar.TrimEnd()} --profile \"{projetoCadastrado.PerfilVSCode}\""
                         : $"{ide.ComandoParaExecutar} --profile \"{projetoCadastrado.PerfilVSCode}\" .";
 
-                comandos.Add(($"cd \"{pathProjeto}\"; {texto};", null, null, true));
+                comandos.Add(($"cd \"{pathProjeto}\"; {texto};", null, null, true, repositorioAlvo.GitHubToken));
             }
         }
     }

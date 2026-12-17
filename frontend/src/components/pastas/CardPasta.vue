@@ -28,7 +28,7 @@
               <a
                 :href="linkTarefa"
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
                 class="link-tarefa"
                 @click.stop
               >
@@ -304,7 +304,14 @@
     const p = props.pasta;
     if (!p.urlBaseGestorTarefas || !p.codigo) return undefined;
     const base = p.urlBaseGestorTarefas.replace(/\/+$/, '');
-    return `${base}/${p.codigo}`;
+    try {
+      const url = new URL(`${base}/${p.codigo}`);
+      return url.protocol === 'http:' || url.protocol === 'https:'
+        ? url.toString()
+        : undefined;
+    } catch {
+      return undefined;
+    }
   });
 
   const temLinkTarefa = computed((): boolean => !!linkTarefa.value);

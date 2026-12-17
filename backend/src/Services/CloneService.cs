@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using ProjectManagerWeb.src.DTOs;
 using ProjectManagerWeb.src.Utils;
 
@@ -163,7 +164,7 @@ public class CloneService
 
         if (branchesAdicionais is not null)
             foreach (var extra in branchesAdicionais
-                .Where(b => !string.IsNullOrWhiteSpace(b) && b != clone.Branch && b != branchParaClone)
+                .Where(b => !string.IsNullOrWhiteSpace(b) && EhRefGitSegura(b.Trim()) && b != clone.Branch && b != branchParaClone)
                 .Distinct())
             {
                 if (!clone.HistoricoCompleto)
@@ -180,11 +181,18 @@ public class CloneService
     internal static List<string> ObterBranchesExtras(string? branchBase, List<string>? branchesAdicionais)
     {
         var extras = new List<string>();
-        if (!string.IsNullOrWhiteSpace(branchBase)) extras.Add(branchBase.Trim());
+        if (!string.IsNullOrWhiteSpace(branchBase) && EhRefGitSegura(branchBase.Trim())) extras.Add(branchBase.Trim());
         if (branchesAdicionais is not null)
-            extras.AddRange(branchesAdicionais.Where(b => !string.IsNullOrWhiteSpace(b)).Select(b => b.Trim()));
+            extras.AddRange(branchesAdicionais
+                .Where(b => !string.IsNullOrWhiteSpace(b) && EhRefGitSegura(b.Trim()))
+                .Select(b => b.Trim()));
         return extras.Distinct().ToList();
     }
+
+    internal static bool EhRefGitSegura(string branch) =>
+        !branch.StartsWith('-')
+        && !branch.Contains("..")
+        && Regex.IsMatch(branch, @"^[A-Za-z0-9._/\-]+$");
 
     internal static bool EhBranchBase(string branch) =>
         branch is "develop" or "dev" or "main" or "master";
