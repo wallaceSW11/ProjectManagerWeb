@@ -13,105 +13,8 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
         var repositorio = await repositorioJsonService.GetByIdAsync(pasta.RepositorioId) ?? throw new Exception("Repositório não encontrado");
         var comandos = new List<(string Comando, string? Perfil, string? Complemento, bool SemInterface)>();
 
-        var diretorio = Path.Combine(pasta.Diretorio, repositorio.Nome);
-
-        foreach (var projeto in pasta.Projetos.Where(p => p.IdentificadorRepositorioAgregado is null))
-        {
-            var projetoCadastrado = repositorio.Projetos.FirstOrDefault(p => p.Identificador.Equals(projeto.Identificador)) ?? throw new Exception($"projeto não encontrado com o identificador {projeto.Identificador}");
-
-            var pathProjeto = Path.Combine(diretorio, projetoCadastrado.Subdiretorio ?? "");
-
-            foreach (var comando in projeto.Comandos)
-            {
-                if (comando == ETipoComando.INICIAR)
-                {
-                    if (!string.IsNullOrEmpty(projetoCadastrado.Comandos.Instalar) && !Directory.Exists(Path.Combine(pathProjeto, "node_modules")))
-                        comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; {projetoCadastrado.Comandos.Iniciar};", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
-                    else
-                        comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Iniciar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
-                }
-
-                if (comando == ETipoComando.INSTALAR)
-                    comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
-
-                if (comando == ETipoComando.BUILDAR)
-                    comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Buildar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
-
-                if (comando == ETipoComando.ABRIR_NA_IDE)
-                {
-                    if (projetoCadastrado.Comandos.IDEIdentificador != null)
-                    {
-                        var ide = await ideJsonService.GetByIdAsync(projetoCadastrado.Comandos.IDEIdentificador.Value);
-                        if (ide != null)
-                        {
-                            var alvoJaIncluido = ide.ComandoParaExecutar.TrimEnd().EndsWith('.');
-                            var texto = alvoJaIncluido
-                                ? ide.ComandoParaExecutar.TrimEnd()
-                                : $"{ide.ComandoParaExecutar} .";
-
-                            if (ide.AceitaPerfilPersonalizado && !string.IsNullOrEmpty(projetoCadastrado.PerfilVSCode))
-                                texto = alvoJaIncluido
-                                    ? $"{ide.ComandoParaExecutar.TrimEnd()} --profile \"{projetoCadastrado.PerfilVSCode}\""
-                                    : $"{ide.ComandoParaExecutar} --profile \"{projetoCadastrado.PerfilVSCode}\" .";
-
-                            comandos.Add(($"cd \"{pathProjeto}\"; {texto};", null, null, true));
-                        }
-                    }
-                }
-            }
-        }
-
-        foreach (var projeto in pasta.Projetos.Where(p => p.IdentificadorRepositorioAgregado is not null))
-        {
-            if (projeto.IdentificadorRepositorioAgregado is null) continue;
-
-            var repositorioAgregado = await repositorioJsonService.GetByIdAsync(projeto.IdentificadorRepositorioAgregado.Value) ?? throw new Exception($"Repositório agregado não encontrado com o identificador {projeto.IdentificadorRepositorioAgregado}");
-
-            var projetoAgregadoCadastrado = repositorioAgregado.Projetos.FirstOrDefault(p => p.Identificador.Equals(projeto.Identificador)) ?? throw new Exception($"projeto agregado não encontrado com o identificador {projeto.Identificador}");
-
-            var diretorioAgregado = Path.Combine(pasta.Diretorio, repositorioAgregado.Nome);
-
-            foreach (var comando in projeto.Comandos)
-            {
-                var pathProjetoAgregado = Path.Combine(diretorioAgregado, projetoAgregadoCadastrado.Subdiretorio ?? "");
-
-                if (comando == ETipoComando.INICIAR)
-                {
-                    if (!string.IsNullOrEmpty(projetoAgregadoCadastrado.Comandos.Instalar) && !Directory.Exists(Path.Combine(pathProjetoAgregado, "node_modules")))
-                        comandos.Add(($"cd \"{pathProjetoAgregado}\"; {projetoAgregadoCadastrado.Comandos.Instalar}; {projetoAgregadoCadastrado.Comandos.Iniciar};", projetoAgregadoCadastrado.PerfilTerminal, projetoAgregadoCadastrado.ComplementoTerminal, false));
-                    else
-                        comandos.Add(($"cd \"{pathProjetoAgregado}\"; {projetoAgregadoCadastrado.Comandos.Iniciar}; ", projetoAgregadoCadastrado.PerfilTerminal, projetoAgregadoCadastrado.ComplementoTerminal, false));
-                }
-
-                if (comando == ETipoComando.INSTALAR)
-                    comandos.Add(($"cd \"{pathProjetoAgregado}\"; {projetoAgregadoCadastrado.Comandos.Instalar}; ", projetoAgregadoCadastrado.PerfilTerminal, projetoAgregadoCadastrado.ComplementoTerminal, false));
-
-                if (comando == ETipoComando.BUILDAR)
-                    comandos.Add(($"cd \"{pathProjetoAgregado}\"; {projetoAgregadoCadastrado.Comandos.Buildar}; ", projetoAgregadoCadastrado.PerfilTerminal, projetoAgregadoCadastrado.ComplementoTerminal, false));
-
-                if (comando == ETipoComando.ABRIR_NA_IDE)
-                {
-                    if (projetoAgregadoCadastrado.Comandos.IDEIdentificador != null)
-                    {
-                        var ide = await ideJsonService.GetByIdAsync(projetoAgregadoCadastrado.Comandos.IDEIdentificador.Value);
-                        if (ide != null)
-                        {
-                            var alvoJaIncluido = ide.ComandoParaExecutar.TrimEnd().EndsWith('.');
-                            var texto = alvoJaIncluido
-                                ? ide.ComandoParaExecutar.TrimEnd()
-                                : $"{ide.ComandoParaExecutar} .";
-
-                            if (ide.AceitaPerfilPersonalizado && !string.IsNullOrEmpty(projetoAgregadoCadastrado.PerfilVSCode))
-                                texto = alvoJaIncluido
-                                    ? $"{ide.ComandoParaExecutar.TrimEnd()} --profile \"{projetoAgregadoCadastrado.PerfilVSCode}\""
-                                    : $"{ide.ComandoParaExecutar} --profile \"{projetoAgregadoCadastrado.PerfilVSCode}\" .";
-
-                            comandos.Add(($"cd \"{pathProjetoAgregado}\"; {texto};", null, null, true));
-                        }
-                    }
-                }
-            }
-        }
+        foreach (var projeto in pasta.Projetos)
+            await AdicionarComandosProjetoAsync(pasta.Diretorio, repositorio, projeto, comandos);
 
         try
         {
@@ -128,6 +31,82 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
 
         return true;
     }
+
+    private async Task AdicionarComandosProjetoAsync(
+        string diretorioRaizPasta,
+        RepositorioRequestDTO repositorioPrincipal,
+        ProjetoDisponivelDTO projeto,
+        List<(string Comando, string? Perfil, string? Complemento, bool SemInterface)> comandos)
+    {
+        var ehAgregado = projeto.IdentificadorRepositorioAgregado is not null;
+        var repositorioAlvo = ehAgregado
+            ? await repositorioJsonService.GetByIdAsync(projeto.IdentificadorRepositorioAgregado!.Value)
+                ?? throw new Exception($"Repositório agregado não encontrado com o identificador {projeto.IdentificadorRepositorioAgregado}")
+            : repositorioPrincipal;
+
+        var mensagemErro = ehAgregado
+            ? $"projeto agregado não encontrado com o identificador {projeto.Identificador}"
+            : $"projeto não encontrado com o identificador {projeto.Identificador}";
+
+        var projetoCadastrado = repositorioAlvo.Projetos.FirstOrDefault(p => p.Identificador.Equals(projeto.Identificador))
+            ?? throw new Exception(mensagemErro);
+
+        var diretorioRepo = Path.Combine(diretorioRaizPasta, repositorioAlvo.Nome);
+        var pathProjeto = Path.Combine(diretorioRepo, projetoCadastrado.Subdiretorio ?? "");
+
+        foreach (var comando in projeto.Comandos.OrderBy(ObterOrdemComando))
+        {
+            if (comando == ETipoComando.INICIAR)
+            {
+                var precisaInstalar = !string.IsNullOrEmpty(projetoCadastrado.Comandos.Instalar)
+                    && !Directory.Exists(Path.Combine(pathProjeto, "node_modules"));
+                var comandoIniciar = precisaInstalar
+                    ? $"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; {projetoCadastrado.Comandos.Iniciar};"
+                    : $"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Iniciar}; ";
+                comandos.Add((comandoIniciar, projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                continue;
+            }
+
+            if (comando == ETipoComando.INSTALAR)
+            {
+                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Instalar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                continue;
+            }
+
+            if (comando == ETipoComando.BUILDAR)
+            {
+                comandos.Add(($"cd \"{pathProjeto}\"; {projetoCadastrado.Comandos.Buildar}; ", projetoCadastrado.PerfilTerminal, projetoCadastrado.ComplementoTerminal, false));
+                continue;
+            }
+
+            if (comando == ETipoComando.ABRIR_NA_IDE && projetoCadastrado.Comandos.IDEIdentificador != null)
+            {
+                var ide = await ideJsonService.GetByIdAsync(projetoCadastrado.Comandos.IDEIdentificador.Value);
+                if (ide is null) continue;
+
+                var alvoJaIncluido = ide.ComandoParaExecutar.TrimEnd().EndsWith('.');
+                var texto = alvoJaIncluido
+                    ? ide.ComandoParaExecutar.TrimEnd()
+                    : $"{ide.ComandoParaExecutar} .";
+
+                if (ide.AceitaPerfilPersonalizado && !string.IsNullOrEmpty(projetoCadastrado.PerfilVSCode))
+                    texto = alvoJaIncluido
+                        ? $"{ide.ComandoParaExecutar.TrimEnd()} --profile \"{projetoCadastrado.PerfilVSCode}\""
+                        : $"{ide.ComandoParaExecutar} --profile \"{projetoCadastrado.PerfilVSCode}\" .";
+
+                comandos.Add(($"cd \"{pathProjeto}\"; {texto};", null, null, true));
+            }
+        }
+    }
+
+    private static int ObterOrdemComando(ETipoComando comando) => comando switch
+    {
+        ETipoComando.INSTALAR => 0,
+        ETipoComando.INICIAR => 1,
+        ETipoComando.BUILDAR => 2,
+        ETipoComando.ABRIR_NA_IDE => 3,
+        _ => 99
+    };
 
     public void AbrirDiretorio(string diretorio) =>
         shellExecutor.AbrirDiretorio(diretorio);

@@ -205,6 +205,7 @@
                     @excluir-pasta="excluirPasta"
                     @toggle-fixar="toggleFixarPasta"
                     @reverter-skip-worktree="reverterSkipWorktree"
+                    @editar-repositorio="editarRepositorio"
                   />
                 </template>
               </draggable>
@@ -237,6 +238,7 @@
                     @excluir-pasta="excluirPasta"
                     @toggle-fixar="toggleFixarPasta"
                     @reverter-skip-worktree="reverterSkipWorktree"
+                    @editar-repositorio="editarRepositorio"
                   />
                 </template>
               </draggable>
@@ -467,6 +469,7 @@
     triggerRef,
     watch
   } from 'vue';
+  import { useRouter } from 'vue-router';
   import type {
     IPasta,
     IProjeto,
@@ -526,6 +529,7 @@
   const pastasOcultas = ref<{ recarregar: () => Promise<void> } | null>(null);
   const configuracaoStore = useConfiguracaoStore();
   const featuresStore = useFeaturesStore();
+  const router = useRouter();
   const repositorios = ref<IRepositorio[]>([]);
   const perfilSelecionadoId = ref<string | null>(null);
   const diretorioExpandido = ref<boolean>(true);
@@ -700,9 +704,7 @@
     );
 
     if (!pastasDaAba.length) {
-      if (pastas.value.length) {
-        selecionarPasta(pastas.value[0]);
-      }
+      if (pastas.value.length) selecionarPasta(pastas.value[0]);
       return;
     }
 
@@ -753,7 +755,6 @@
   const selecionarPasta = (pasta: IPasta): void => {
     diretorioAcoes.value = [];
 
-    // Garantir que a pasta selecionada tenha projetos como instâncias de ProjetoModel
     const pastaComProjetosModels = new PastaModel(pasta);
     pastaComProjetosModels.projetos =
       pasta.projetos?.map((projeto: any) => new ProjetoModel(projeto)) || [];
@@ -763,9 +764,8 @@
     const acoes = consultarAcoesSelecionadas();
     const acaoPasta = acoes?.find((a: any) => a.diretorio === pasta.diretorio);
 
-    if (acaoPasta?.diretorioAcoes) {
+    if (acaoPasta?.diretorioAcoes)
       diretorioAcoes.value = acaoPasta.diretorioAcoes;
-    }
 
     if (pastaSelecionada.value.projetos) {
       pastaSelecionada.value.projetos.forEach((projeto: any) => {
@@ -819,34 +819,56 @@
   const executarAcoes = async (): Promise<void> => {
     localStorage.setItem(CHAVE_ABA_SELECIONADA, abaSelecionada.value);
 
-    if (diretorioAcoes.value.includes('IDE')) {
-      await abrirPastaNaIDE(pastaSelecionada.value as IPasta);
-    }
-    if (diretorioAcoes.value.includes('CLI')) {
-      abrirPastaKiroCli(pastaSelecionada.value as IPasta);
-    }
-
-    const projetosComComandos = pastaSelecionada.value.projetos.filter(
+    const pasta = pastaSelecionada.value as IPasta;
+    const projetosComComandos = pasta.projetos.filter(
       (p: any) => p.comandosSelecionados && p.comandosSelecionados.length > 0
     );
 
-    salvarMarcacoesPasta(pastaSelecionada.value, diretorioAcoes.value);
+    salvarMarcacoesPasta(pasta, diretorioAcoes.value);
 
-    if (projetosComComandos.length === 0) return;
-
-    const payload = construirPayloadSalvar(pastaSelecionada.value);
+    const payload =
+      projetosComComandos.length > 0 ? construirPayloadSalvar(pasta) : null;
 
     try {
-      salvarMarcacoesPasta(pastaSelecionada.value, diretorioAcoes.value);
-      notificar('sucesso', 'Comando solicitado');
+      let executouAlgo = false;
 
       await carregandoAsync(async () => {
-        await ComandosService.executarComando(payload);
+        if (diretorioAcoes.value.includes('IDE')) {
+          const abriuIDE = await abrirPastaNaIDE(pasta, false);
+          if (abriuIDE) executouAlgo = true;
+        }
+
+        if (diretorioAcoes.value.includes('CLI')) {
+          const abriuCLI = await abrirPastaKiroCli(pasta, false);
+          if (abriuCLI) executouAlgo = true;
+        }
+
+        if (payload) {
+          await ComandosService.executarComando(payload);
+          executouAlgo = true;
+        }
       });
+
+      if (executouAlgo) notificar('sucesso', 'Comando solicitado');
     } catch (error) {
       console.error('Falha ao executar as acoes: ', error);
       notificar('erro', 'Falha ao executar a ação', String(error));
     }
+  };
+
+  const ORDEM_COMANDOS = [
+    TIPO_COMANDO.INSTALAR.valor,
+    TIPO_COMANDO.INICIAR.valor,
+    TIPO_COMANDO.BUILDAR.valor,
+    TIPO_COMANDO.ABRIR_NA_IDE.valor
+  ];
+
+  const ordenarComandos = (comandos: string[]): string[] => {
+    return [...comandos].sort((a, b) => {
+      const idxA = ORDEM_COMANDOS.indexOf(a);
+      const idxB = ORDEM_COMANDOS.indexOf(b);
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+    });
   };
 
   const CHAVE_ACOES_SELECIONADAS = 'AcoesSelecionadas';
@@ -862,7 +884,7 @@
       projetos: projetosComComandos.map((p: any) => ({
         identificador: p.identificador,
         nome: p.nome,
-        comandos: p.comandosSelecionados || [],
+        comandos: ordenarComandos(p.comandosSelecionados || []),
         identificadorRepositorioAgregado: p.identificadorRepositorioAgregado,
         nomeRepositorio: p.nomeRepositorio
       }))
@@ -959,6 +981,10 @@
     Object.assign(pastaSelecionada.value, pasta);
   };
 
+  const editarRepositorio = (repositorioId: string): void => {
+    router.push({ name: 'repositorios', query: { editar: repositorioId } });
+  };
+
   const menusProjetos: MenuProjeto[] = [
     {
       identificador: 1,
@@ -1045,11 +1071,9 @@
 
   const toggleFixarPasta = async (pasta: IPasta): Promise<void> => {
     try {
-      if (pasta.fixada) {
-        await PastasService.desfixar(pasta.identificador);
-      } else {
-        await PastasService.fixar(pasta.identificador);
-      }
+      pasta.fixada
+        ? await PastasService.desfixar(pasta.identificador)
+        : await PastasService.fixar(pasta.identificador);
       await carregarPastas();
     } catch (error) {
       notificar('erro', 'Falha ao fixar/desafixar pasta');
@@ -1191,38 +1215,51 @@
     }
   };
 
-  const abrirPastaNaIDE = async (pasta: IPasta): Promise<void> => {
+  const abrirPastaNaIDE = async (
+    pasta: IPasta,
+    notificarUsuario = true
+  ): Promise<boolean> => {
     try {
       if (!pasta.ideIdentificador) {
-        notificar('aviso', 'Nenhuma IDE configurada para este repositório');
-        return;
+        if (notificarUsuario)
+          notificar('aviso', 'Nenhuma IDE configurada para este repositório');
+        return false;
       }
 
       let diretorioCompleto = pasta.diretorio;
       if (pasta.subdiretorio)
         diretorioCompleto += `${featuresStore.pathSeparator}${pasta.subdiretorio}`;
 
-      await carregandoAsync(async () => {
+      const executar = async (): Promise<void> => {
         await ComandosService.abrirPastaIDE({
           diretorio: diretorioCompleto,
           ideIdentificador: pasta.ideIdentificador!,
           perfilVSCode: pasta.perfilVSCode,
           abrirWorkspace: pasta.abrirWorkspace
         });
-      });
+      };
 
-      notificar('sucesso', 'Abrindo pasta na IDE');
+      notificarUsuario ? await carregandoAsync(executar) : await executar();
+
+      if (notificarUsuario) notificar('sucesso', 'Abrindo pasta na IDE');
+      return true;
     } catch (error) {
+      if (!notificarUsuario) throw error;
       console.error('Falha ao abrir na IDE: ', error);
       notificar('erro', 'Falha ao abrir na IDE', String(error));
+      return false;
     }
   };
 
-  const abrirPastaKiroCli = (pasta: IPasta): void => {
+  const abrirPastaKiroCli = async (
+    pasta: IPasta,
+    notificarUsuario = true
+  ): Promise<boolean> => {
     try {
       if (!pasta.cliComando) {
-        notificar('aviso', 'Nenhuma CLI configurada para este repositório');
-        return;
+        if (notificarUsuario)
+          notificar('aviso', 'Nenhuma CLI configurada para este repositório');
+        return false;
       }
 
       let diretorio = pasta.diretorio;
@@ -1234,15 +1271,18 @@
         : pasta.cliComando;
 
       const comando = `cd "${diretorio}"; ${comandoCli}`;
-      ComandosService.executarComandoAvulso({
+      await ComandosService.executarComandoAvulso({
         comando,
         perfilTerminal: pasta.perfilTerminal,
         githubToken: pasta.githubToken,
         complementoTerminal: pasta.complementoTerminal
       });
-      notificar('sucesso', `Abrindo ${comandoCli}`);
+      if (notificarUsuario) notificar('sucesso', `Abrindo ${comandoCli}`);
+      return true;
     } catch (error) {
+      if (!notificarUsuario) throw error;
       notificar('erro', 'Falha ao abrir CLI', String(error));
+      return false;
     }
   };
 </script>

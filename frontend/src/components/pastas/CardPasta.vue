@@ -144,6 +144,21 @@
                 class="my-2"
               />
 
+              <v-list-item
+                v-if="pasta.repositorioId"
+                @click.stop="editarRepositorio"
+              >
+                <v-list-item-title>
+                  <v-icon
+                    color="primary"
+                    class="px-3"
+                  >
+                    mdi-source-repository
+                  </v-icon>
+                  Editar repositório
+                </v-list-item-title>
+              </v-list-item>
+
               <v-list-item @click.stop="reverterSkipWorktree">
                 <v-list-item-title>
                   <v-icon
@@ -216,6 +231,7 @@
     excluirPasta: [diretorio: string];
     toggleFixar: [pasta: IPasta];
     reverterSkipWorktree: [pasta: IPasta];
+    editarRepositorio: [repositorioId: string];
   }>();
 
   const menuAberto = ref<boolean>(false);
@@ -244,6 +260,13 @@
     emit('reverterSkipWorktree', props.pasta);
   };
 
+  const editarRepositorio = (): void => {
+    if (!props.pasta.repositorioId) return;
+    menuAberto.value = false;
+    menusSelecionados.value = [];
+    emit('editarRepositorio', props.pasta.repositorioId);
+  };
+
   const excluirPasta = (): void => {
     menuAberto.value = false;
     menusSelecionados.value = [];
@@ -256,11 +279,9 @@
 
   const toggleMenuSelecionado = (menuId: string): void => {
     const index = menusSelecionados.value.indexOf(menuId);
-    if (index > -1) {
-      menusSelecionados.value.splice(index, 1);
-    } else {
-      menusSelecionados.value.push(menuId);
-    }
+    index > -1
+      ? menusSelecionados.value.splice(index, 1)
+      : menusSelecionados.value.push(menuId);
   };
 
   const executarMenusSelecionados = (): void => {
@@ -334,12 +355,12 @@
 
   const estiloBorda = computed(() => {
     const cor = props.pasta.cor || 'rgb(var(--v-theme-primary))';
-    const isSelected =
+    const selecionada =
       props.pastaSelecionada.diretorio === props.pasta.diretorio;
 
     return {
       borderLeft: `6px solid ${cor}`,
-      ...(isSelected && {
+      ...(selecionada && {
         borderTop: `1px solid ${cor}`,
         borderRight: `1px solid ${cor}`,
         borderBottom: `1px solid ${cor}`

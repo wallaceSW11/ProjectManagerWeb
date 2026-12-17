@@ -127,6 +127,7 @@
 
 <script setup lang="ts">
   import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
   import type { IRepositorio } from '@/types';
   import ListaRepositorios from '../components/repositorios/ListaRepositorios.vue';
   import RepositorioCadastro from '../components/repositorios/RepositorioCadastro.vue';
@@ -142,6 +143,9 @@
   import TarefasCadastro from '@/components/repositorios/TarefasCadastro.vue';
   import { carregandoAsync, notificar } from '@/utils/eventBus';
   import { MODO_OPERACAO } from '@/constants/geral-constants';
+
+  const route = useRoute();
+  const router = useRouter();
 
   const repositorios = reactive<IRepositorio[]>([]);
   const repositorioSelecionado = ref<IRepositorio>(new RepositorioModel());
@@ -161,6 +165,10 @@
 
   onMounted(async () => {
     await preencherRepositorios();
+    const editarId = route.query.editar;
+    if (typeof editarId !== 'string' || !editarId) return;
+    mudarParaEdicao(editarId);
+    router.replace({ name: 'repositorios' });
   });
 
   const preencherRepositorios = async (): Promise<void> => {
@@ -222,7 +230,9 @@
   };
 
   const mudarParaEdicao = (identificador: string): void => {
-    let repo = repositorios.find(r => r.identificador === identificador);
+    const repo = repositorios.find(
+      r => r.identificador.toLowerCase() === identificador.toLowerCase()
+    );
 
     if (!repo) {
       notificar('erro', 'Repositorio nao encontrado');
