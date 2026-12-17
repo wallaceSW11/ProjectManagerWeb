@@ -13,7 +13,8 @@ Use ao documentar uma descoberta permanente do projeto ou ao revisar/consolidar 
 |---|---|---|
 | `AGENTS.md` | Núcleo enxuto: stack, estrutura, comandos, proibições, git e navegação para `.agents/` | sempre (`always_on`) |
 | `.agents/rules/pmw-ecosystem.md` | Mapa do ecossistema: domínios reais, índice de docs, segurança local | sempre (`always_on`) |
-| `.agents/rules/code-style-*.md` | Regras de código backend e frontend | sempre (`always_on`) |
+| `.agents/rules/project-overrides.md` | Overrides exclusivos do PMW (`IActionResult`, `JsonService`, Options API, regras locais) | sempre (`always_on`) |
+| `.agents/rules/fw-*.md` | Regras sincronizadas do Forizi AI Framework (`~/.ai-framework`, não editar aqui) | sempre (`always_on`) |
 | `.agents/rules/ui-vuetify.md` | Guia situacional de UI/Vuetify | sob decisão (`model_decision`) |
 | `.agents/ecosystem/flow-*.md` | Fluxo ponta a ponta de cada domínio (sem YAML frontmatter) | sob demanda |
 | `.agents/agents/<nome>/agent.md` | Persona, `tools:` explícitas válidas e política de delegação (`model: inherit`) | ao selecionar/invocar |
@@ -42,5 +43,6 @@ Nunca documente: bug pontual já corrigido sem regra recorrente, dado volátil (
 - [ ] Arquivo certo pelo tipo (`AGENTS.md` × `rules/` × `ecosystem/` × `skills/` × `agents/`)
 - [ ] Zero duplicidade entre arquivos
 - [ ] `.agents/rules/pmw-ecosystem.md` atualizado se um novo fluxo ou domínio foi criado
+- [ ] Regras compartilháveis entre projetos roteadas via `/aprender` para `~/.ai-framework`
 - [ ] Exemplos baseados no código real do PMW
 - [ ] Cada rule em `.agents/rules/` com frontmatter válido (`trigger` + `description`) e < 24 KB

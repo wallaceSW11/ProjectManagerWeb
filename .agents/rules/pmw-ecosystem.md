@@ -37,7 +37,7 @@ Sem autenticação, sem multi-tenant e sem banco relacional: persiste dados em J
 | Boilerplates de Controller, `JsonService` ou exclusão Windows | `.agents/skills/validar-code-style/references/backend-boilerplates.md` |
 | Boilerplates de Store Pinia, Model (`toDTO`), loading e template Vue | `.agents/skills/validar-code-style/references/frontend-boilerplates.md` |
 | Scripts de instalação/atualização Linux e Windows (`bootstrap.*`, `infra/*`) | `infra/README.md` (e revisar com subagente `infra-reviewer`) |
-| Escrever ou rodar testes unitários (somente via `/testing` ou `/pipeline`) | `.agents/skills/testing/SKILL.md` |
+| Escrever ou rodar testes unitários (somente via `/pipeline` ou `qa-engineer`) | Skills `testing-dotnet` + `qa-edge-cases` |
 | Criar ou atualizar documentação em `.agents/` | `.agents/skills/manter-docs/SKILL.md` |
 
 ## 4. Segurança obrigatória para teste local do backend
