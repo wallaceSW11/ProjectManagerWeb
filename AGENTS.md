@@ -59,7 +59,7 @@ SSH via alias em `~/.ssh/config`:
 git@github-wallacesw11:wallaceSW11/ProjectManagerWeb.git   → id_ed25519_wallacesw11
 ```
 - `gh auth switch --user <conta>` afeta apenas a API HTTPS do `gh` (PRs/issues), não o push SSH.
-- Fluxo de PR: push pelo `origin` (alias) e `gh auth switch --user wallaceSW11` apenas para `gh pr create`, restaurando `wallace-deeprocket` ao final.
+- Fluxo de PR: push pelo `origin` (alias) e `gh auth switch --user wallaceSW11` antes de comandos `gh` (como `gh pr create`).
 - Pós-merge: cada PR na `main` gera commit de bump de versão (`git checkout <sua-branch> && git pull origin main`).
 
 ## Navegação rápida (`.agents/`)
