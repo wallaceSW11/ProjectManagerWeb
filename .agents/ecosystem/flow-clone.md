@@ -59,11 +59,11 @@ Body do `POST /api/clones`:
 2. Busca o repositório principal em `RepositorioJsonService`.
 3. Se `!EhBranchBase(clone.Branch)`:
    - Valida existência da branch no remote via `VerificarBranchExisteAsync` (`git ls-remote --heads`), usando `CaminhoChaveSSH` se configurado. Lança exceção se não existir.
-   - Detecta a branch principal do remote via `DetectarBranchPrincipalAsync` (`git ls-remote --symref "{url}" HEAD`).
+   - Detecta a branch principal do remote via `DetectarBranchPrincipalAsync` (`git ls-remote --symref "{url}" HEAD`), com fallback para `gitPrincipal.BranchBase` caso venha vazio.
 4. Injeta `GH_TOKEN` (`GitHubToken`) e `GIT_SSH_COMMAND` (`CaminhoChaveSSH`) quando configurados no repositório.
-5. Monta o script em `MontarScript()` e executa via `ShellExecute.ExecutarComando()`.
-6. Se `BaixarAgregados = true`, repete o processo para cada `Guid` em `gitPrincipal.Agregados`:
-   - Se a branch não-base existir no agregado, clona a branch principal do agregado e faz fetch/checkout da branch não-base.
+5. Monta o script em `MontarScript()` combinando `BranchBase` e `BranchesAdicionais` via `ObterBranchesExtras()` e executa via `ShellExecute.ExecutarComando()`.
+6. Se `BaixarAgregados = true`, itera sequencialmente cada `Guid` em `gitPrincipal.Agregados`:
+   - Se a branch não-base existir no agregado, clona a branch principal (ou `agregado.BranchBase` em fallback) e faz fetch/checkout da branch não-base, aplicando também `ObterBranchesExtras(agregado.BranchBase, agregado.BranchesAdicionais)`.
    - Caso contrário, clona a branch principal do agregado com `CriarBranchRemoto = false`.
 7. Após `Clonar()`, o `CloneController` chama `PastaService.Cadastrar()` para registrar a pasta em `pastas.json`.
 
@@ -78,7 +78,7 @@ internal static bool EhBranchBase(string branch) =>
 - **Branch não-base (`branchPrincipal` detectada)**: clona `--branch {branchPrincipal}`, depois executa `git fetch origin {clone.Branch}; git checkout -b {clone.Branch} FETCH_HEAD;` (mantendo a branch principal disponível localmente para merge/rebase).
 - **Clone rápido (`HistoricoCompleto == false`)**: adiciona `--filter=blob:none --single-branch`.
 - **Criar branch de trabalho (`CriarBranchRemoto == true`)**: `git checkout -b {Codigo}` (quando `Tipo == "nenhum"`) ou `git checkout -b {Tipo}/{Codigo}`.
-- **Branches adicionais (`BranchesAdicionais`)**: quando `HistoricoCompleto == false`, executa `git fetch origin refs/heads/{extra}:refs/remotes/origin/{extra}` para cada extra distinta da branch clonada e da principal.
+- **Branches extras (`BranchBase` + `BranchesAdicionais`)**: unificadas via `ObterBranchesExtras` (validando refs seguras) para cada branch distinta da clonada e da principal; quando `HistoricoCompleto == false`, executa `git fetch origin refs/heads/{extra}:refs/remotes/origin/{extra}` e, em todos os modos, executa `git branch {extra} origin/{extra}` para deixá-las disponíveis localmente no `git branch`.
 - **Pós-clone (`ComandoAposClone`)**: se configurado no repositório, concatena ao final do script.
 
 ## Arquivos envolvidos

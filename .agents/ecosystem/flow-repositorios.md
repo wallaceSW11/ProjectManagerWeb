@@ -86,6 +86,7 @@ CodigoTarefaDTO
 - **Update preserva ID**: `UpdateAsync` usa `with { Identificador = identificador }` — o `Guid` da rota prevalece.
 - **Agregados**: referenciados por `Guid`; impactam clone (baixam no mesmo diretório), pastas (exibem projetos dos agregados) e comandos (diretório resolvido pelo `Nome` do agregado).
 - **Aba Tarefas**: `CodigosTarefa` e `UrlBaseGestorTarefas` são editados na aba Tarefas do cadastro (`TarefasCadastro.vue`) e persistidos junto com o repositório ou pelos endpoints dedicados de códigos de tarefa.
+- **Atalho direto para edição**: `RepositoriosView.vue` aceita a query `?editar={id}` na montagem para abrir diretamente o repositório correspondente em modo de edição (usado pelo atalho no menu da pasta em `CardPasta.vue`).
 
 ## Endpoints — `RepositorioController` (`/api/repositorios`)
 
