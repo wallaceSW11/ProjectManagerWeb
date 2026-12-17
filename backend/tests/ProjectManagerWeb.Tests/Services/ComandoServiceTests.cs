@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ProjectManagerWeb.src.DTOs;
+using ProjectManagerWeb.src.Enuns;
 using ProjectManagerWeb.src.Services;
 using ProjectManagerWeb.src.Utils;
 
@@ -15,6 +16,410 @@ public class ComandoServiceTests
     public ComandoServiceTests()
     {
         _sut = new ComandoService(_repositorioJson, _ideJson, _shell);
+    }
+
+    public class ExecutarComando : ComandoServiceTests, IDisposable
+    {
+        private readonly Guid _repositorioId = Guid.NewGuid();
+        private readonly Guid _ideId = Guid.NewGuid();
+        private readonly string _diretorioPasta = Path.Combine(Path.GetTempPath(), "pmw-tests-" + Guid.NewGuid());
+
+        public ExecutarComando()
+        {
+            Directory.CreateDirectory(_diretorioPasta);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_diretorioPasta))
+                Directory.Delete(_diretorioPasta, true);
+        }
+
+        private RepositorioRequestDTO CriarRepositorio(Guid id, string nome, List<ProjetoDTO> projetos, string? token = null) =>
+            new(id, $"https://github.com/org/{nome}.git", nome, nome, null, "main", projetos, null, null, null, GitHubToken: token);
+
+        private ProjetoDTO CriarProjeto(
+            Guid id,
+            string? subdiretorio = null,
+            string? instalar = "npm install",
+            string? iniciar = "npm run dev",
+            string? buildar = "npm run build",
+            Guid? ideId = null,
+            string? perfilVSCode = null,
+            string? perfilTerminal = null,
+            string? complementoTerminal = null) =>
+            new(id, "Projeto", subdiretorio, perfilVSCode, new ComandoDTO(instalar, iniciar, buildar, ideId), null, false, perfilTerminal, 0, complementoTerminal);
+
+        private List<(string Comando, string? Perfil, string? Token, string? Complemento, bool SemInterface)> CapturarChamadasShell()
+        {
+            var chamadas = new List<(string Comando, string? Perfil, string? Token, string? Complemento, bool SemInterface)>();
+            _shell.When(s => s.ExecutarComando(
+                    Arg.Any<string>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<bool>()))
+                .Do(call => chamadas.Add((
+                    call.ArgAt<string>(0),
+                    call.ArgAt<string?>(1),
+                    call.ArgAt<string?>(2),
+                    call.ArgAt<string?>(3),
+                    call.ArgAt<bool>(4))));
+            return chamadas;
+        }
+
+        [Fact]
+        public async Task Deve_lancar_excecao_quando_repositorio_nao_encontrado()
+        {
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns((RepositorioRequestDTO?)null);
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, []);
+
+            var act = () => _sut.ExecutarComando(request);
+
+            await act.Should().ThrowAsync<Exception>().WithMessage("Repositório não encontrado");
+        }
+
+        [Fact]
+        public async Task Deve_lancar_excecao_quando_projeto_nao_encontrado_no_repositorio()
+        {
+            var projetoInexistenteId = Guid.NewGuid();
+            var repo = CriarRepositorio(_repositorioId, "repo", []);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoInexistenteId, "Api", "repo", [ETipoComando.INICIAR])
+            ]);
+
+            var act = () => _sut.ExecutarComando(request);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage($"projeto não encontrado com o identificador {projetoInexistenteId}");
+        }
+
+        [Fact]
+        public async Task Deve_lancar_excecao_quando_repositorio_agregado_nao_encontrado()
+        {
+            var agregadoId = Guid.NewGuid();
+            var projetoId = Guid.NewGuid();
+            var repo = CriarRepositorio(_repositorioId, "repo", []);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _repositorioJson.GetByIdAsync(agregadoId).Returns((RepositorioRequestDTO?)null);
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Web", "agregado", [ETipoComando.INICIAR], agregadoId)
+            ]);
+
+            var act = () => _sut.ExecutarComando(request);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage($"Repositório agregado não encontrado com o identificador {agregadoId}");
+        }
+
+        [Fact]
+        public async Task Deve_lancar_excecao_quando_projeto_nao_encontrado_no_repositorio_agregado()
+        {
+            var agregadoId = Guid.NewGuid();
+            var projetoInexistenteId = Guid.NewGuid();
+            var repo = CriarRepositorio(_repositorioId, "repo", []);
+            var repoAgregado = CriarRepositorio(agregadoId, "agregado", []);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _repositorioJson.GetByIdAsync(agregadoId).Returns(repoAgregado);
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoInexistenteId, "Web", "agregado", [ETipoComando.INICIAR], agregadoId)
+            ]);
+
+            var act = () => _sut.ExecutarComando(request);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage($"projeto agregado não encontrado com o identificador {projetoInexistenteId}");
+        }
+
+        [Fact]
+        public async Task Deve_retornar_true_sem_chamar_shell_quando_lista_de_projetos_vazia()
+        {
+            var repo = CriarRepositorio(_repositorioId, "repo", []);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, []);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            _shell.DidNotReceiveWithAnyArgs().ExecutarComando(default!, default, default, default, default);
+        }
+
+        [Fact]
+        public async Task Deve_ordenar_comandos_do_projeto_na_ordem_padrao_independente_da_ordem_recebida()
+        {
+            var projetoId = Guid.NewGuid();
+            var pathProjeto = Path.Combine(_diretorioPasta, "repo", "api");
+            Directory.CreateDirectory(Path.Combine(pathProjeto, "node_modules"));
+            var projeto = CriarProjeto(projetoId, "api", "npm install", "npm run dev", "npm run build", _ideId);
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _ideJson.GetByIdAsync(_ideId).Returns(new IDEDTO(_ideId, "VS Code", "code", true));
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Api", "repo", [
+                    ETipoComando.ABRIR_NA_IDE,
+                    ETipoComando.BUILDAR,
+                    ETipoComando.INICIAR,
+                    ETipoComando.INSTALAR
+                ])
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            chamadas.Should().HaveCount(4);
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjeto}\"; npm install; ");
+            chamadas[1].Comando.Should().Be($"cd \"{pathProjeto}\"; npm run dev; ");
+            chamadas[2].Comando.Should().Be($"cd \"{pathProjeto}\"; npm run build; ");
+            chamadas[3].Comando.Should().Be($"cd \"{pathProjeto}\"; code .;");
+            chamadas[3].SemInterface.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Deve_preservar_ordem_dos_projetos_ao_executar_multiplos_projetos()
+        {
+            var projetoAId = Guid.NewGuid();
+            var projetoBId = Guid.NewGuid();
+            Directory.CreateDirectory(Path.Combine(_diretorioPasta, "repo", "projA", "node_modules"));
+            Directory.CreateDirectory(Path.Combine(_diretorioPasta, "repo", "projB", "node_modules"));
+            var projetoA = CriarProjeto(projetoAId, "projA", "instA", "iniA", "bldA");
+            var projetoB = CriarProjeto(projetoBId, "projB", "instB", "iniB", "bldB");
+            var repo = CriarRepositorio(_repositorioId, "repo", [projetoA, projetoB]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoBId, "B", "repo", [ETipoComando.BUILDAR, ETipoComando.INICIAR]),
+                new ProjetoDisponivelDTO(projetoAId, "A", "repo", [ETipoComando.INICIAR, ETipoComando.INSTALAR])
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            chamadas.Select(c => c.Comando).Should().Equal(
+                $"cd \"{Path.Combine(_diretorioPasta, "repo", "projB")}\"; iniB; ",
+                $"cd \"{Path.Combine(_diretorioPasta, "repo", "projB")}\"; bldB; ",
+                $"cd \"{Path.Combine(_diretorioPasta, "repo", "projA")}\"; instA; ",
+                $"cd \"{Path.Combine(_diretorioPasta, "repo", "projA")}\"; iniA; ");
+        }
+
+        [Fact]
+        public async Task Deve_incluir_instalar_antes_de_iniciar_quando_node_modules_nao_existe_e_instalar_configurado()
+        {
+            var projetoId = Guid.NewGuid();
+            var pathProjeto = Path.Combine(_diretorioPasta, "repo", "web");
+            Directory.CreateDirectory(pathProjeto);
+            var projeto = CriarProjeto(projetoId, "web", "pnpm install", "pnpm dev", null);
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Web", "repo", [ETipoComando.INICIAR])
+            ]);
+
+            await _sut.ExecutarComando(request);
+
+            chamadas.Should().ContainSingle();
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjeto}\"; pnpm install; pnpm dev;");
+        }
+
+        [Fact]
+        public async Task Nao_deve_incluir_instalar_antes_de_iniciar_quando_node_modules_existe()
+        {
+            var projetoId = Guid.NewGuid();
+            var pathProjeto = Path.Combine(_diretorioPasta, "repo", "web");
+            Directory.CreateDirectory(Path.Combine(pathProjeto, "node_modules"));
+            var projeto = CriarProjeto(projetoId, "web", "pnpm install", "pnpm dev", null);
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Web", "repo", [ETipoComando.INICIAR])
+            ]);
+
+            await _sut.ExecutarComando(request);
+
+            chamadas.Should().ContainSingle();
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjeto}\"; pnpm dev; ");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task Nao_deve_incluir_instalar_antes_de_iniciar_quando_comando_instalar_vazio_ou_nulo(string? comandoInstalar)
+        {
+            var projetoId = Guid.NewGuid();
+            var pathProjeto = Path.Combine(_diretorioPasta, "repo", "api");
+            Directory.CreateDirectory(pathProjeto);
+            var projeto = CriarProjeto(projetoId, "api", comandoInstalar, "dotnet run", null);
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Api", "repo", [ETipoComando.INICIAR])
+            ]);
+
+            await _sut.ExecutarComando(request);
+
+            chamadas.Should().ContainSingle();
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjeto}\"; dotnet run; ");
+        }
+
+        [Fact]
+        public async Task Deve_usar_repositorio_e_subdiretorio_do_agregado_quando_identificador_agregado_informado()
+        {
+            var agregadoId = Guid.NewGuid();
+            var projetoAgregadoId = Guid.NewGuid();
+            var pathProjetoAgregado = Path.Combine(_diretorioPasta, "repo-agregado", "frontend");
+            Directory.CreateDirectory(Path.Combine(pathProjetoAgregado, "node_modules"));
+            var repoPrincipal = CriarRepositorio(_repositorioId, "repo-principal", [], "ghp_principal");
+            var projetoAgregado = CriarProjeto(projetoAgregadoId, "frontend", "npm i", "npm start", null, null, null, "perfil-front", "comp-front");
+            var repoAgregado = CriarRepositorio(agregadoId, "repo-agregado", [projetoAgregado], "ghp_agregado");
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repoPrincipal);
+            _repositorioJson.GetByIdAsync(agregadoId).Returns(repoAgregado);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoAgregadoId, "Front", "repo-agregado", [ETipoComando.INICIAR], agregadoId)
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            chamadas.Should().ContainSingle();
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjetoAgregado}\"; npm start; ");
+            chamadas[0].Perfil.Should().Be("perfil-front");
+            chamadas[0].Token.Should().Be("ghp_agregado");
+            chamadas[0].Complemento.Should().Be("comp-front");
+            chamadas[0].SemInterface.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Nao_deve_vazar_token_do_principal_quando_agregado_nao_possui_token()
+        {
+            var agregadoId = Guid.NewGuid();
+            var projetoAgregadoId = Guid.NewGuid();
+            var pathProjetoAgregado = Path.Combine(_diretorioPasta, "repo-agregado", "frontend");
+            Directory.CreateDirectory(Path.Combine(pathProjetoAgregado, "node_modules"));
+            var repoPrincipal = CriarRepositorio(_repositorioId, "repo-principal", [], "ghp_principal");
+            var projetoAgregado = CriarProjeto(projetoAgregadoId, "frontend", "npm i", "npm start", null);
+            var repoAgregado = CriarRepositorio(agregadoId, "repo-agregado", [projetoAgregado]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repoPrincipal);
+            _repositorioJson.GetByIdAsync(agregadoId).Returns(repoAgregado);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoAgregadoId, "Front", "repo-agregado", [ETipoComando.INICIAR], agregadoId)
+            ]);
+
+            await _sut.ExecutarComando(request);
+
+            chamadas.Should().ContainSingle();
+            chamadas[0].Token.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("code", "code --profile \"Web\" .")]
+        [InlineData("code .", "code . --profile \"Web\"")]
+        public async Task Deve_abrir_ide_com_profile_e_sem_interface_quando_aceita_perfil_personalizado(string comandoIDE, string comandoEsperado)
+        {
+            var projetoId = Guid.NewGuid();
+            var pathProjeto = Path.Combine(_diretorioPasta, "repo");
+            var projeto = CriarProjeto(projetoId, null, null, null, null, _ideId, "Web", "perfil-term", "comp-term");
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto], "ghp_token");
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _ideJson.GetByIdAsync(_ideId).Returns(new IDEDTO(_ideId, "VS Code", comandoIDE, true));
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Root", "repo", [ETipoComando.ABRIR_NA_IDE])
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            chamadas.Should().ContainSingle();
+            chamadas[0].Comando.Should().Be($"cd \"{pathProjeto}\"; {comandoEsperado};");
+            chamadas[0].Perfil.Should().BeNull();
+            chamadas[0].Token.Should().Be("ghp_token");
+            chamadas[0].Complemento.Should().BeNull();
+            chamadas[0].SemInterface.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Nao_deve_executar_comando_ide_quando_ide_nao_configurada_ou_inexistente()
+        {
+            var projetoSemIdeId = Guid.NewGuid();
+            var projetoIdeInexistenteId = Guid.NewGuid();
+            var ideInexistenteId = Guid.NewGuid();
+            var repo = CriarRepositorio(_repositorioId, "repo", [
+                CriarProjeto(projetoSemIdeId, "a", ideId: null),
+                CriarProjeto(projetoIdeInexistenteId, "b", ideId: ideInexistenteId)
+            ]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _ideJson.GetByIdAsync(ideInexistenteId).Returns((IDEDTO?)null);
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoSemIdeId, "A", "repo", [ETipoComando.ABRIR_NA_IDE]),
+                new ProjetoDisponivelDTO(projetoIdeInexistenteId, "B", "repo", [ETipoComando.ABRIR_NA_IDE])
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeTrue();
+            _shell.DidNotReceiveWithAnyArgs().ExecutarComando(default!, default, default, default, default);
+        }
+
+        [Fact]
+        public async Task Deve_repassar_perfil_terminal_complemento_e_token_para_comandos_de_terminal()
+        {
+            var projetoId = Guid.NewGuid();
+            var projeto = CriarProjeto(projetoId, "srv", "dotnet restore", "dotnet run", "dotnet build", null, null, "PowerShell", "--no-exit");
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto], "ghp_secret");
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            var chamadas = CapturarChamadasShell();
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Srv", "repo", [ETipoComando.BUILDAR])
+            ]);
+
+            await _sut.ExecutarComando(request);
+
+            chamadas.Should().ContainSingle();
+            chamadas[0].Perfil.Should().Be("PowerShell");
+            chamadas[0].Token.Should().Be("ghp_secret");
+            chamadas[0].Complemento.Should().Be("--no-exit");
+            chamadas[0].SemInterface.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Deve_retornar_false_quando_shell_lanca_excecao()
+        {
+            var projetoId = Guid.NewGuid();
+            var projeto = CriarProjeto(projetoId, "srv", "npm i", "npm start", null);
+            var repo = CriarRepositorio(_repositorioId, "repo", [projeto]);
+            _repositorioJson.GetByIdAsync(_repositorioId).Returns(repo);
+            _shell.When(s => s.ExecutarComando(
+                    Arg.Any<string>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<string?>(),
+                    Arg.Any<bool>()))
+                .Do(_ => throw new Exception("falha no shell"));
+
+            var request = new PastaRequestDTO(_diretorioPasta, _repositorioId, [
+                new ProjetoDisponivelDTO(projetoId, "Srv", "repo", [ETipoComando.INSTALAR])
+            ]);
+
+            var resultado = await _sut.ExecutarComando(request);
+
+            resultado.Should().BeFalse();
+        }
     }
 
     public class ObterAlvoIDE : ComandoServiceTests
