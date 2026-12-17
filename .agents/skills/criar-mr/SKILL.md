@@ -64,8 +64,4 @@ Use `git log main..HEAD --oneline` e `git diff --stat main..HEAD` para montar o 
 
 Título do PR: `tipo(escopo): descrição`.
 
-### 5. Restaurar conta `gh` (sempre executar) e retornar a URL do PR
-
-```bash
-gh auth switch --user wallace-deeprocket
-```
+### 5. Retornar a URL do PR

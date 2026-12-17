@@ -1,1 +1,8 @@
 frontend/test-results/.last-run.json
+
+# >>> ai-framework (generated — do not edit)
+.agents/.ai-framework-manifest.json
+.agents/hooks.json
+.agents/hooks/
+.agents/rules/fw-*.md
+# <<< ai-framework

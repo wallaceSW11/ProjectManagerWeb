@@ -6,7 +6,7 @@ description: Checklist manual e revisão qualitativa de code-style (.cs, .vue, .
 # Skill: validar-code-style (`/validar-code-style`)
 
 Use para revisar arquivos modificados antes de entregar ou dentro do `/pipeline`.
-O hook `.agents/hooks/code-style-guard.mjs` já verifica violações mecânicas no evento `Stop`; esta skill cobre a revisão qualitativa e os boilerplates de referência.
+O hook `code-style-guard` (`.agents/hooks/code-style-guard.mjs`) já verifica violações mecânicas no evento `Stop`; esta skill cobre a revisão qualitativa e os boilerplates de referência.
 
 ## Referências (progressive disclosure)
 
