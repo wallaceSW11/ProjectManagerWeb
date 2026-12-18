@@ -53,6 +53,8 @@ POST /api/comandos/reverter-skip-worktree  → remove skip-worktree/assume-uncha
 ### Comportamento de comandos e execução cross-platform
 
 - `INSTALAR`, `INICIAR`, `BUILDAR`, `ABRIR_NA_IDE` e menus rodam via `IShellProvider` (`WindowsShellProvider` no Windows com PowerShell/Windows Terminal; `LinuxShellProvider` no Linux com `TerminalEmulatorFactory`: Ptyxis ou Ghostty).
+- O botão **Executar** em `PastasView.vue` dispara sequencialmente `IDE` do diretório → `CLI` do diretório → projetos na ordem exibida na tela, com os comandos de cada projeto ordenados no padrão de apresentação (`INSTALAR` → `INICIAR` → `BUILDAR` → `ABRIR_NA_IDE`, reforçado também em `ComandoService.ExecutarComando` usando o `GitHubToken` do repositório alvo de cada projeto) e emite uma única notificação (`Comando solicitado`).
+- O menu de contexto da pasta (`CardPasta.vue`) oferece o atalho **Editar repositório**, navegando para `/repositorios?editar={repositorioId}` e abrindo o repositório da pasta clonada diretamente em modo de edição.
 - `ABRIR_DIRETORIO`: sempre via `IShellProvider.AbrirDiretorio(caminho)` — no Linux detecta o gerenciador instalado (nautilus, dolphin, nemo, thunar, pcmanfm) antes de cair em `xdg-open`.
 - Menus `APLICAR_ARQUIVO` com `IgnorarGit = true` aplicam marcação git para não sujar `git status`, reversível via `POST /api/comandos/reverter-skip-worktree`.
 
