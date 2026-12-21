@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ProjectManagerWeb.src.DTOs;
 using ProjectManagerWeb.src.Utils;
 using ProjectManagerWeb.src.Enuns;
@@ -9,6 +10,9 @@ namespace ProjectManagerWeb.src.Services;
 
 public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJsonService ideJsonService, IShellExecutor shellExecutor)
 {
+    private static readonly Regex LinhaLogRegex = new(
+        @"^\[(?<data>[^\]]+)\]\s+(?<status>.+?)\s+-\s+(?<descricao>.*)$",
+        RegexOptions.Compiled);
     public async Task<bool> ExecutarComando(PastaRequestDTO pasta)
     {
         var repositorio = await repositorioJsonService.GetByIdAsync(pasta.RepositorioId) ?? throw new Exception("Repositório não encontrado");
@@ -121,6 +125,39 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
 
     public void AbrirHistoricoComandos() =>
         shellExecutor.AbrirArquivo(ShellExecute.CaminhoLog);
+
+    public List<HistoricoComandoResponseDTO> ObterHistoricoComandos()
+    {
+        if (!File.Exists(ShellExecute.CaminhoLog))
+            return [];
+
+        var registros = new List<HistoricoComandoResponseDTO>();
+
+        using var fluxo = new FileStream(ShellExecute.CaminhoLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var leitor = new StreamReader(fluxo, Encoding.UTF8);
+
+        while (leitor.ReadLine() is { } linha)
+        {
+            if (string.IsNullOrWhiteSpace(linha))
+                continue;
+
+            var match = LinhaLogRegex.Match(linha);
+            if (!match.Success)
+            {
+                registros.Add(new HistoricoComandoResponseDTO(string.Empty, string.Empty, linha, linha));
+                continue;
+            }
+
+            registros.Add(new HistoricoComandoResponseDTO(
+                match.Groups["data"].Value.Trim(),
+                match.Groups["status"].Value.Trim(),
+                match.Groups["descricao"].Value.Trim(),
+                linha));
+        }
+
+        registros.Reverse();
+        return registros;
+    }
 
     public bool ExecutarComandoAvulso(string comando, string? perfilTerminal = null, string? githubToken = null, string? complementoTerminal = null)
     {

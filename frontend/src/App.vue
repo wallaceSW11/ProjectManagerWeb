@@ -95,6 +95,34 @@
           </v-icon>
           IDEs
         </v-btn>
+        <v-tooltip
+          text="Comandos executados"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirHistoricoComandos"
+            >
+              <v-icon color="primary">mdi-history</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
+        <v-tooltip
+          text="Gerar relatório de consumo"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirModalRelatorioConsumo"
+            >
+              <v-icon color="primary">mdi-file-chart-outline</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
         <v-btn
           v-if="featuresStore.iis"
           class="text-none"
@@ -292,6 +320,15 @@
 
   <CloneGit v-model="exibirModalClone" />
   <SitesGerenciamento v-model="exibirModalSites" />
+  <ModalHistoricoComandos
+    v-model="exibirHistoricoComandos"
+    :itens="historicoComandos"
+    :carregando="carregandoHistorico"
+  />
+  <ModalRelatorioConsumo
+    v-model="exibirModalRelatorioConsumo"
+    :carregando-dias="carregandoDiasRelatorio"
+  />
 </template>
 
 <script setup>
@@ -302,9 +339,13 @@
   import CloneGit from '@/components/clone/CloneGit.vue';
   import eventBus, { notificar } from '@/utils/eventBus';
   import SitesGerenciamento from '@/components/sites/SitesGerenciamento.vue';
+  import ModalHistoricoComandos from '@/components/configuracao/ModalHistoricoComandos.vue';
+  import ModalRelatorioConsumo from '@/components/configuracao/ModalRelatorioConsumo.vue';
+  import ComandosService from '@/services/ComandosService';
   import { UX_CONFIG } from '@/constants/geral-constants';
   import { useSiteIISStore } from '@/stores/siteIIS';
   import { useFeaturesStore } from '@/stores/features';
+  import { useUsoStore } from '@/stores/uso';
   import { useVersaoStore } from '@/stores/useVersaoStore';
 
   const route = useRoute();
@@ -312,11 +353,43 @@
 
   const exibirModalClone = ref(false);
   const exibirModalSites = ref(false);
+  const exibirHistoricoComandos = ref(false);
+  const historicoComandos = ref([]);
+  const carregandoHistorico = ref(false);
+  const exibirModalRelatorioConsumo = ref(false);
+  const carregandoDiasRelatorio = ref(false);
 
   const featuresStore = useFeaturesStore();
   const siteIISStore = useSiteIISStore();
+  const usoStore = useUsoStore();
   const versaoStore = useVersaoStore();
   const sitesParaDeploy = ref([]);
+
+  const abrirHistoricoComandos = async () => {
+    exibirHistoricoComandos.value = true;
+    carregandoHistorico.value = true;
+
+    try {
+      historicoComandos.value = await ComandosService.obterHistorico();
+    } catch (error) {
+      notificar('erro', 'Falha ao carregar histórico', error.message);
+    } finally {
+      carregandoHistorico.value = false;
+    }
+  };
+
+  const abrirModalRelatorioConsumo = async () => {
+    exibirModalRelatorioConsumo.value = true;
+    carregandoDiasRelatorio.value = true;
+
+    try {
+      await usoStore.carregarDias();
+    } catch (error) {
+      notificar('erro', 'Falha ao carregar dias', error.message);
+    } finally {
+      carregandoDiasRelatorio.value = false;
+    }
+  };
 
   const carregarSitesParaDeploy = async () => {
     try {

@@ -51,6 +51,20 @@ public class ComandoController(ComandoService comandoService) : ControllerBase
         }
     }
 
+    [HttpGet("historico")]
+    public IActionResult ObterHistoricoComandos()
+    {
+        try
+        {
+            var historico = comandoService.ObterHistoricoComandos();
+            return Ok(historico);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
     [HttpPost("menu")]
     public async Task<IActionResult> ExecutarComandoMenu([FromBody] MenuRequestDTO menu)
     {
