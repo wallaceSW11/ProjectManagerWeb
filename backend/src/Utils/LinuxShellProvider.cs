@@ -50,6 +50,7 @@ public class LinuxShellProvider(ConfiguracaoService configuracaoService) : IShel
         var processo = Process.Start(psi);
         if (processo is null) return;
 
+        processo.WaitForExit(500);
         _ = RegistrarResultado(processo, command);
     }
 

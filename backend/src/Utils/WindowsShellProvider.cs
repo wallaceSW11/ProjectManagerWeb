@@ -35,7 +35,9 @@ public class WindowsShellProvider : IShellProvider
             };
         }
 
-        Process.Start(psi);
+        using var processo = Process.Start(psi);
+        if (!string.IsNullOrWhiteSpace(perfilTerminal))
+            processo?.WaitForExit(1500);
     }
 
     public void ExecutarSemInterface(string command)
@@ -52,7 +54,8 @@ public class WindowsShellProvider : IShellProvider
             WindowStyle = ProcessWindowStyle.Hidden
         };
 
-        Process.Start(psi);
+        using var processo = Process.Start(psi);
+        processo?.WaitForExit(500);
     }
 
     public void ExecutarComoAdministrador(string command, string? perfilTerminal = null)
@@ -84,7 +87,9 @@ public class WindowsShellProvider : IShellProvider
             };
         }
 
-        Process.Start(psi);
+        using var processo = Process.Start(psi);
+        if (!string.IsNullOrWhiteSpace(perfilTerminal))
+            processo?.WaitForExit(1500);
     }
 
     public void AbrirDiretorio(string caminho)

@@ -18,7 +18,14 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
 
         try
         {
-            comandos.ForEach(c => shellExecutor.ExecutarComando(c.Comando, c.Perfil, c.GitHubToken, c.Complemento, c.SemInterface));
+            for (var i = 0; i < comandos.Count; i++)
+            {
+                var c = comandos[i];
+                shellExecutor.ExecutarComando(c.Comando, c.Perfil, c.GitHubToken, c.Complemento, c.SemInterface);
+
+                if (i < comandos.Count - 1)
+                    await Task.Delay(150);
+            }
         }
         catch
         {
@@ -467,6 +474,7 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
         try
         {
             shellExecutor.ExecutarComandoSemInterface(comando);
+            await Task.Delay(150);
         }
         catch
         {

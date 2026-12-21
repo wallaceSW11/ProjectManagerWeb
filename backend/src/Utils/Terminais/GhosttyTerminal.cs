@@ -16,7 +16,8 @@ public class GhosttyTerminal : ITerminalEmulator
         psi.ArgumentList.Add("-e");
         ScriptTerminalPosix.AdicionarShell(psi, shell, command, workingDirectory);
 
-        Process.Start(psi);
+        using var processo = Process.Start(psi);
+        processo?.WaitForExit(200);
     }
 
     public List<string> ObterPerfis()

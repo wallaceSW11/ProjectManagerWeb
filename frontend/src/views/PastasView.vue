@@ -435,13 +435,16 @@
                   size="large"
                   color="primary"
                   width="100%"
+                  :loading="executando"
                   @click="executarAcoes"
                   :disabled="
-                    !pastaSelecionada.projetos.some(
+                    executando ||
+                    (!pastaSelecionada.projetos.some(
                       p =>
                         p.comandosSelecionados &&
                         p.comandosSelecionados.length > 0
-                    ) && diretorioAcoes.length === 0
+                    ) &&
+                      diretorioAcoes.length === 0)
                   "
                 >
                   <v-icon>mdi-lightning-bolt</v-icon>
@@ -534,6 +537,7 @@
   const perfilSelecionadoId = ref<string | null>(null);
   const diretorioExpandido = ref<boolean>(true);
   const diretorioAcoes = ref<string[]>([]);
+  const executando = ref<boolean>(false);
 
   const ideDisponivel = computed(
     () => !!pastaSelecionada.value.ideIdentificador
@@ -822,6 +826,8 @@
   };
 
   const executarAcoes = async (): Promise<void> => {
+    if (executando.value) return;
+
     localStorage.setItem(CHAVE_ABA_SELECIONADA, abaSelecionada.value);
 
     const pasta = pastaSelecionada.value as IPasta;
@@ -834,6 +840,7 @@
     const payload =
       projetosComComandos.length > 0 ? construirPayloadSalvar(pasta) : null;
 
+    executando.value = true;
     try {
       let executouAlgo = false;
 
@@ -858,6 +865,8 @@
     } catch (error) {
       console.error('Falha ao executar as acoes: ', error);
       notificar('erro', 'Falha ao executar a ação', String(error));
+    } finally {
+      executando.value = false;
     }
   };
 
