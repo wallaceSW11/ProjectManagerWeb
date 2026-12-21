@@ -243,3 +243,10 @@ export interface IProcessoInfo {
   percentual: number;
   memoriaBytes: number | null;
 }
+
+export interface IHistoricoComando {
+  data: string;
+  status: string;
+  descricao: string;
+  linhaOriginal: string;
+}

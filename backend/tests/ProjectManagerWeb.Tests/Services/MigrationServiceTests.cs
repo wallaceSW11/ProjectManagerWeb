@@ -5,6 +5,7 @@ using ProjectManagerWeb.src.Utils;
 
 namespace ProjectManagerWeb.Tests.Services;
 
+[Collection("PathHelper")]
 public class MigrationServiceTests : IDisposable
 {
     private readonly string _tempPath;

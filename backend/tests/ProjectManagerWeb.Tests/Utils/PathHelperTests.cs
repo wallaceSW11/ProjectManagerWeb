@@ -10,6 +10,7 @@ public class PathHelperTests
         PathHelper.Configure("Production");
     }
 
+    [Collection("PathHelper")]
     public class Configure : PathHelperTests
     {
         [Fact]
@@ -48,6 +49,7 @@ public class PathHelperTests
         }
     }
 
+    [Collection("PathHelper")]
     public class BancoPath : PathHelperTests
     {
         [Fact]

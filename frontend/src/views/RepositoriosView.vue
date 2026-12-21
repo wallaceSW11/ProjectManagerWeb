@@ -152,6 +152,7 @@
   const paginaPrincipal = ref<number>(0);
   const paginaCadastro = ref<number>(0);
   const camposObrigatoriosPreenchidos = ref<boolean>(true);
+  const voltarParaPastas = ref<boolean>(false);
   const repositorioCadastroRef = ref<{
     focarUrl: () => void;
     formRepositorio: { resetValidation: () => void };
@@ -167,7 +168,8 @@
     await preencherRepositorios();
     const editarId = route.query.editar;
     if (typeof editarId !== 'string' || !editarId) return;
-    mudarParaEdicao(editarId);
+    const aberto = mudarParaEdicao(editarId);
+    if (aberto) voltarParaPastas.value = route.query.origem === 'pastas';
     router.replace({ name: 'repositorios' });
   });
 
@@ -220,6 +222,12 @@
   );
 
   const irParaListagem = (): void => {
+    if (voltarParaPastas.value) {
+      voltarParaPastas.value = false;
+      router.push({ name: 'pastas' });
+      return;
+    }
+
     paginaPrincipal.value = 0;
     modoOperacao.value = MODO_OPERACAO.INICIAL.valor;
   };
@@ -229,19 +237,20 @@
     paginaPrincipal.value = 1;
   };
 
-  const mudarParaEdicao = (identificador: string): void => {
+  const mudarParaEdicao = (identificador: string): boolean => {
     const repo = repositorios.find(
       r => r.identificador.toLowerCase() === identificador.toLowerCase()
     );
 
     if (!repo) {
       notificar('erro', 'Repositorio nao encontrado');
-      return;
+      return false;
     }
 
     modoOperacao.value = MODO_OPERACAO.EDICAO.valor;
     Object.assign(repositorioSelecionado.value, new RepositorioModel(repo));
     irParaCadastro();
+    return true;
   };
 
   const duplicarRepositorio = (repo: IRepositorio): void => {

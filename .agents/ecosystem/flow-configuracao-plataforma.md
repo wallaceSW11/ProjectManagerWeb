@@ -75,6 +75,7 @@ GET  /api/versao/features             → { iis, deploy, terminalProfiles, os: "
 No frontend:
 - `useFeaturesStore` (`stores/features.ts`) carrega `/api/versao/features` no `onMounted` de `App.vue` e controla a visibilidade de recursos específicos de Windows (IIS/Deploy) e Linux (seletor de terminal).
 - `useVersaoStore` (`stores/useVersaoStore.ts`) verifica atualizações a cada 1h e `App.vue` faz polling em `/api/versao` até o servidor reiniciar após acionar `Atualizar agora`.
+- O navbar (`App.vue`, ao lado de **IDEs**) e `ConfiguracaoView.vue` oferecem atalho para `ModalHistoricoComandos.vue` (modal tela cheia com filtro de data padrão na data atual, pesquisa textual e cópia da linha via `GET /api/comandos/historico`, com `GH_TOKEN`/segredos mascarados). O navbar também oferece atalho para `ModalRelatorioConsumo.vue` (seleção de data e geração via `useUsoStore`).
 
 ## 5. Migrations JSON (`MigrationService`)
 
@@ -93,6 +94,7 @@ backend/src/Controllers/ConfiguracaoController.cs, TerminalController.cs, Versao
 backend/src/Services/ConfiguracaoService.cs, TerminalService.cs, VersaoService.cs, MigrationService.cs
 backend/src/DTOs/ConfiguracaoRequestDTO.cs, VersaoResponseDTO.cs, MigrationDTO.cs
 frontend/src/views/ConfiguracaoView.vue
+frontend/src/components/configuracao/ModalHistoricoComandos.vue, ModalRelatorioConsumo.vue
 frontend/src/App.vue
 frontend/src/stores/configuracao.ts, features.ts, useVersaoStore.ts
 frontend/src/services/ConfiguracaoService.ts, TerminalService.ts, VersaoService.ts

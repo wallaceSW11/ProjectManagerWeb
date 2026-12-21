@@ -13,7 +13,7 @@
             />
             <IconeComTooltip
               icone="mdi-history"
-              texto="Abrir histórico de comandos executados"
+              texto="Visualizar histórico de comandos executados"
               :acao="abrirHistoricoComandos"
               top
             />
@@ -260,12 +260,22 @@
         </v-tabs-window>
       </v-col>
     </v-row>
+
+    <ModalHistoricoComandos
+      v-model="exibirHistoricoComandos"
+      :itens="historicoComandos"
+      :carregando="carregandoHistorico"
+    />
   </v-container>
 </template>
 
 <script setup lang="ts">
   import { computed, onMounted, reactive, ref, nextTick } from 'vue';
-  import type { IConfiguracao, IPastaCentralizadora } from '@/types';
+  import type {
+    IConfiguracao,
+    IHistoricoComando,
+    IPastaCentralizadora
+  } from '@/types';
   import ConfiguracaoModel from '../models/ConfiguracaoModel';
   import ConfiguracaoService from '../services/ConfiguracaoService';
   import ComandosService from '@/services/ComandosService';
@@ -274,6 +284,7 @@
   import { useUsoStore } from '@/stores/uso';
   import { notificar } from '@/utils/eventBus';
   import IconeComTooltip from '@/components/comum/botao/IconeComTooltip.vue';
+  import ModalHistoricoComandos from '@/components/configuracao/ModalHistoricoComandos.vue';
 
   const configuracaoStore = useConfiguracaoStore();
   const featuresStore = useFeaturesStore();
@@ -288,6 +299,9 @@
   const nomePastaCentralizadora = ref<string>('');
   const campoNomeCli = ref<any>(null);
   const configuracao = reactive<IConfiguracao>(new ConfiguracaoModel());
+  const exibirHistoricoComandos = ref<boolean>(false);
+  const historicoComandos = ref<IHistoricoComando[]>([]);
+  const carregandoHistorico = ref<boolean>(false);
 
   const usoInativo = computed<boolean>(() => !configuracao.usoRecursos.ativo);
 
@@ -464,10 +478,15 @@
   };
 
   const abrirHistoricoComandos = async (): Promise<void> => {
+    exibirHistoricoComandos.value = true;
+    carregandoHistorico.value = true;
+
     try {
-      await ComandosService.abrirHistorico();
+      historicoComandos.value = await ComandosService.obterHistorico();
     } catch (error: any) {
-      notificar('erro', 'Falha ao abrir histórico', error.message);
+      notificar('erro', 'Falha ao carregar histórico', error.message);
+    } finally {
+      carregandoHistorico.value = false;
     }
   };
 

@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Text;
 using ProjectManagerWeb.src.DTOs;
 using ProjectManagerWeb.src.Enuns;
 using ProjectManagerWeb.src.Services;
 using ProjectManagerWeb.src.Utils;
+using ProjectManagerWeb.Tests.Utils;
 
 namespace ProjectManagerWeb.Tests.Services;
 
@@ -567,11 +569,20 @@ public class ComandoServiceTests
         }
     }
 
-    public class ExecutarComandoMenu : ComandoServiceTests
+    [Collection("PathHelper")]
+    public class ExecutarComandoMenu : ComandoServiceTests, IDisposable
     {
+        private readonly EscopoBancoTemporario _banco = new();
         private readonly Guid _repositorioId = Guid.NewGuid();
         private readonly Guid _comandoId = Guid.NewGuid();
         private readonly string _destinoDir = Path.Combine(Path.GetTempPath(), "pmw-test-menu-" + Guid.NewGuid());
+
+        public void Dispose()
+        {
+            _banco.Dispose();
+            if (Directory.Exists(_destinoDir))
+                Directory.Delete(_destinoDir, true);
+        }
 
         private RepositorioRequestDTO CriarRepositorio(List<MenuDTO> menus) =>
             new(_repositorioId, "https://github.com/test/repo", "test-repo",
@@ -915,10 +926,755 @@ public class ComandoServiceTests
                     Directory.Delete(dirSrc, true);
             }
         }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("/")]
+        [InlineData("\\")]
+        [InlineData("///")]
+        public async Task Deve_copiar_para_raiz_quando_destino_nulo_vazio_ou_apenas_barras(string? destino)
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-raiz-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "appsettings.json");
+            File.WriteAllText(arquivoOrigem, "{\"ok\":true}");
+
+            try
+            {
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, destino!, false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                var destinoEsperado = Path.Combine(_destinoDir, "appsettings.json");
+                File.Exists(destinoEsperado).Should().BeTrue();
+                (await File.ReadAllTextAsync(destinoEsperado)).Should().Be("{\"ok\":true}");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Theory]
+        [InlineData(".")]
+        [InlineData("./")]
+        public async Task Deve_copiar_para_raiz_quando_destino_for_diretorio_atual(string destino)
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-atual-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "local.env");
+            File.WriteAllText(arquivoOrigem, "A=1");
+
+            try
+            {
+                Directory.CreateDirectory(_destinoDir);
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, destino, false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, "local.env")).Should().BeTrue();
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Theory]
+        [InlineData("/subpasta", "subpasta")]
+        [InlineData("\\subpasta", "subpasta")]
+        public async Task Deve_normalizar_barra_inicial_ao_copiar_para_subpasta(string destino, string subpastaEsperada)
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-barra-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "web.config");
+            File.WriteAllText(arquivoOrigem, "<config/>");
+
+            try
+            {
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, destino, false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, subpastaEsperada, "web.config")).Should().BeTrue();
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Theory]
+        [InlineData("/renomeado.txt", "renomeado.txt")]
+        [InlineData("\\sub/renomeado.txt", "sub/renomeado.txt")]
+        public async Task Deve_normalizar_barra_inicial_quando_destino_contem_nome_de_arquivo(string destino, string caminhoEsperado)
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-barra-arq-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "origem.txt");
+            File.WriteAllText(arquivoOrigem, "conteudo");
+
+            try
+            {
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, destino, false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                var destinoEsperado = Path.Combine(_destinoDir, caminhoEsperado);
+                File.Exists(destinoEsperado).Should().BeTrue();
+                (await File.ReadAllTextAsync(destinoEsperado)).Should().Be("conteudo");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Theory]
+        [InlineData(".config", ".config")]
+        [InlineData("v1.0", "v1.0")]
+        [InlineData("/.vscode", ".vscode")]
+        [InlineData("\\app.v2", "app.v2")]
+        public async Task Deve_copiar_dentro_da_pasta_quando_destino_e_pasta_existente_com_ponto_no_nome(string destino, string pastaRelativa)
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-ponto-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "settings.json");
+            File.WriteAllText(arquivoOrigem, "{\"tema\":\"escuro\"}");
+
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(_destinoDir, pastaRelativa));
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, destino, false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                var destinoEsperado = Path.Combine(_destinoDir, pastaRelativa, "settings.json");
+                File.Exists(destinoEsperado).Should().BeTrue();
+                (await File.ReadAllTextAsync(destinoEsperado)).Should().Be("{\"tema\":\"escuro\"}");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_tratar_destino_com_ponto_como_nome_de_arquivo_quando_pasta_nao_existe()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-menu-ponto-arq-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "base.json");
+            File.WriteAllText(arquivoOrigem, "{}");
+
+            try
+            {
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "v1.0/config.json", false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, "v1.0", "config.json")).Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, "v1.0", "config.json", "base.json")).Should().BeFalse();
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_aplicar_skip_worktree_quando_arquivo_rastreado_no_git()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-src-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "appsettings.json");
+            File.WriteAllText(arquivoOrigem, "{\"local\":true}");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, "appsettings.json", "{\"local\":false}");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, "appsettings.json").Should().Be('S');
+                File.ReadAllText(_banco.CaminhoLog).Should().Contain("update-index --skip-worktree -- \"appsettings.json\"");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_aplicar_skip_worktree_ignorando_caixa_quando_nome_no_indice_difere()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-icase-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "web.config");
+            File.WriteAllText(arquivoOrigem, "<novo/>");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, "Web.Config", "<original/>");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "web.config", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, "Web.Config").Should().Be('S');
+                File.ReadAllText(_banco.CaminhoLog).Should().Contain("update-index --skip-worktree -- \"Web.Config\"");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_priorizar_correspondencia_exata_de_caixa_quando_ambos_arquivos_rastreados()
+        {
+            if (!OperatingSystem.IsLinux())
+                return;
+
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-exato-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "config.json");
+            File.WriteAllText(arquivoOrigem, "{\"novo\":true}");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, "Config.json", "{\"A\":1}");
+                RastrearArquivoGit(_destinoDir, "config.json", "{\"B\":2}");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "config.json", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, "config.json").Should().Be('S');
+                ObterFlagGitArquivo(_destinoDir, "Config.json").Should().NotBe('S');
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_aplicar_skip_worktree_em_arquivo_com_acentos_e_espacos()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-acento-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "ação rápida.json");
+            File.WriteAllText(arquivoOrigem, "{\"acento\":true}");
+            const string relativo = "Configurações/ação rápida.json";
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, relativo, "{\"acento\":false}");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "/Configurações", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, relativo).Should().Be('S');
+                File.ReadAllText(_banco.CaminhoLog, Encoding.UTF8).Should().Contain(relativo);
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_aplicar_skip_worktree_em_arquivo_com_colchetes_literal()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-glob-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "[local].json");
+            File.WriteAllText(arquivoOrigem, "{\"glob\":true}");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, "[local].json", "{\"glob\":false}");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, "[local].json").Should().Be('S');
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_aplicar_skip_worktree_em_pasta_existente_com_ponto_e_barra_inicial()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-ponto-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "settings.json");
+            File.WriteAllText(arquivoOrigem, "{\"v\":2}");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                RastrearArquivoGit(_destinoDir, ".config/settings.json", "{\"v\":1}");
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "/.config", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                ObterFlagGitArquivo(_destinoDir, ".config/settings.json").Should().Be('S');
+                File.ReadAllText(Path.Combine(_destinoDir, ".config", "settings.json")).Should().Be("{\"v\":2}");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_registrar_ignorado_sem_aplicar_skip_worktree_quando_arquivo_nao_rastreado()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-untracked-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "nao-rastreado.json");
+            File.WriteAllText(arquivoOrigem, "{}");
+
+            try
+            {
+                InicializarRepositorioGit(_destinoDir);
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, "nao-rastreado.json")).Should().BeTrue();
+                File.ReadAllText(_banco.CaminhoLog, Encoding.UTF8).Should().Contain("IGNORADO: arquivo não rastreado pelo git");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_registrar_erro_no_log_sem_lancar_excecao_quando_destino_nao_e_repositorio_git()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-skip-sem-git-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "avulso.json");
+            File.WriteAllText(arquivoOrigem, "{}");
+
+            try
+            {
+                Directory.CreateDirectory(_destinoDir);
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "", true)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(Path.Combine(_destinoDir, "avulso.json")).Should().BeTrue();
+                var log = File.ReadAllText(_banco.CaminhoLog, Encoding.UTF8);
+                log.Should().Contain("rev-parse --show-toplevel");
+                log.Should().Contain("ERRO (");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deve_bloquear_path_traversal_em_destino_de_arquivo()
+        {
+            var dirSrc = Path.Combine(Path.GetTempPath(), "pmw-test-traversal-" + Guid.NewGuid());
+            Directory.CreateDirectory(dirSrc);
+            var arquivoOrigem = Path.Combine(dirSrc, "segredo.txt");
+            File.WriteAllText(arquivoOrigem, "conteudo");
+            var caminhoEscapado = Path.GetFullPath(Path.Combine(_destinoDir, "..", "pmw-escapado.txt"));
+
+            try
+            {
+                Directory.CreateDirectory(_destinoDir);
+                var menuDto = new MenuDTO(_comandoId, "Test", "arquivo", [new(arquivoOrigem, "../pmw-escapado.txt", false)], null, null);
+                _repositorioJson.GetByIdAsync(_repositorioId).Returns(CriarRepositorio([menuDto]));
+
+                var resultado = await _sut.ExecutarComandoMenu(CriarMenu());
+
+                resultado.Should().BeTrue();
+                File.Exists(caminhoEscapado).Should().BeFalse();
+                File.ReadAllText(_banco.CaminhoLog, Encoding.UTF8).Should().Contain("ERRO: destino fora do diretório permitido");
+            }
+            finally
+            {
+                if (Directory.Exists(dirSrc))
+                    Directory.Delete(dirSrc, true);
+                if (File.Exists(caminhoEscapado))
+                    File.Delete(caminhoEscapado);
+            }
+        }
     }
 
-    public class RemoverSkipWorktreeDaPasta : ComandoServiceTests
+    [Collection("PathHelper")]
+    public class ObterHistoricoComandos : ComandoServiceTests, IDisposable
     {
+        private readonly EscopoBancoTemporario _banco = new();
+
+        public void Dispose() => _banco.Dispose();
+
+        [Fact]
+        public void Deve_retornar_lista_vazia_quando_arquivo_de_log_nao_existe()
+        {
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Deve_mascarar_tokens_e_credenciais_no_historico()
+        {
+            File.WriteAllLines(_banco.CaminhoLog,
+            [
+                "[2026-12-21 10:00:00] SOLICITADO - export GH_TOKEN=\"ghp_segredo123\"; git status",
+                "[2026-12-21 10:01:00] SOLICITADO - $env:GH_TOKEN=\"ghp_win456\"; curl -H \"Authorization: Bearer abc.def.ghi\"",
+                "[2026-12-21 10:02:00] SOLICITADO - git clone https://x-access-token:ghp_url789@github.com/org/repo.git"
+            ], Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().HaveCount(3);
+            resultado.Should().OnlyContain(item =>
+                !item.Descricao.Contains("ghp_")
+                && !item.LinhaOriginal.Contains("ghp_")
+                && !item.Descricao.Contains("abc.def.ghi")
+                && !item.LinhaOriginal.Contains("abc.def.ghi"));
+            resultado[0].Descricao.Should().Contain("x-access-token:***@");
+            resultado[1].Descricao.Should().Contain("Authorization: Bearer ***");
+            resultado[2].Descricao.Should().Contain("GH_TOKEN=\"***");
+        }
+
+        [Fact]
+        public void Deve_retornar_lista_vazia_quando_arquivo_de_log_contem_apenas_linhas_em_branco()
+        {
+            File.WriteAllText(_banco.CaminhoLog, "\n   \n\t\r\n", Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Deve_retornar_registros_em_ordem_reversa_com_campos_preenchidos()
+        {
+            const string primeira = "[2026-12-21 09:00:00] OK - comando um";
+            const string segunda = "[2026-12-21 09:01:00] SOLICITADO - comando dois";
+            File.WriteAllLines(_banco.CaminhoLog, [primeira, "", segunda], Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().HaveCount(2);
+            resultado[0].Should().Be(new HistoricoComandoResponseDTO("2026-12-21 09:01:00", "SOLICITADO", "comando dois", segunda));
+            resultado[1].Should().Be(new HistoricoComandoResponseDTO("2026-12-21 09:00:00", "OK", "comando um", primeira));
+        }
+
+        [Fact]
+        public void Deve_preservar_perfil_no_status_e_hifens_na_descricao()
+        {
+            const string linha = "[2026-12-21 10:15:30] SOLICITADO [Perfil: PowerShell] - git commit -m \"a - b\"";
+            File.WriteAllText(_banco.CaminhoLog, linha + Environment.NewLine, Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().ContainSingle();
+            resultado[0].Data.Should().Be("2026-12-21 10:15:30");
+            resultado[0].Status.Should().Be("SOLICITADO [Perfil: PowerShell]");
+            resultado[0].Descricao.Should().Be("git commit -m \"a - b\"");
+            resultado[0].LinhaOriginal.Should().Be(linha);
+        }
+
+        [Fact]
+        public void Deve_parsear_linha_com_descricao_vazia()
+        {
+            const string linha = "[2026-12-21 10:20:00] OK - ";
+            File.WriteAllText(_banco.CaminhoLog, linha + Environment.NewLine, Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().ContainSingle();
+            resultado[0].Data.Should().Be("2026-12-21 10:20:00");
+            resultado[0].Status.Should().Be("OK");
+            resultado[0].Descricao.Should().BeEmpty();
+            resultado[0].LinhaOriginal.Should().Be(linha);
+        }
+
+        [Theory]
+        [InlineData("linha legada sem colchetes")]
+        [InlineData(" [2026-12-21 10:00:00] OK - espaco inicial")]
+        [InlineData("[sem-fechamento OK - comando")]
+        public void Deve_retornar_linha_malformada_com_data_e_status_vazios(string linha)
+        {
+            File.WriteAllText(_banco.CaminhoLog, linha + Environment.NewLine, Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().ContainSingle();
+            resultado[0].Should().Be(new HistoricoComandoResponseDTO(string.Empty, string.Empty, linha, linha));
+        }
+
+        [Fact]
+        public void Deve_preservar_acentos_utf8_ao_ler_historico()
+        {
+            const string linha = "[2026-12-21 11:00:00] IGNORADO: arquivo não rastreado pelo git - skip-worktree \"Configurações/ação rápida.json\"";
+            File.WriteAllText(_banco.CaminhoLog, linha + Environment.NewLine, Encoding.UTF8);
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().ContainSingle();
+            resultado[0].Status.Should().Be("IGNORADO: arquivo não rastreado pelo git");
+            resultado[0].Descricao.Should().Be("skip-worktree \"Configurações/ação rápida.json\"");
+        }
+
+        [Fact]
+        public void Deve_ler_historico_mesmo_com_arquivo_aberto_para_escrita()
+        {
+            using var escritor = new FileStream(_banco.CaminhoLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+            using var writer = new StreamWriter(escritor, Encoding.UTF8) { AutoFlush = true };
+            writer.WriteLine("[2026-12-21 12:00:00] OK - comando concorrente");
+
+            var resultado = _sut.ObterHistoricoComandos();
+
+            resultado.Should().ContainSingle();
+            resultado[0].Descricao.Should().Be("comando concorrente");
+        }
+    }
+
+    [Collection("PathHelper")]
+    public class RemoverSkipWorktree : ComandoServiceTests, IDisposable
+    {
+        private readonly EscopoBancoTemporario _banco = new();
+
+        public void Dispose() => _banco.Dispose();
+
+        [Fact]
+        public void Deve_retornar_mensagem_quando_diretorio_nao_e_repositorio_git()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "pmw-remover-sem-git-" + Guid.NewGuid());
+            Directory.CreateDirectory(dir);
+
+            try
+            {
+                var resultado = ComandoService.RemoverSkipWorktree(dir);
+
+                resultado.Should().ContainSingle();
+                resultado[0].Should().StartWith("Diretório não é um repositório git:");
+            }
+            finally
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, true);
+            }
+        }
+
+        [Fact]
+        public void Deve_retornar_mensagem_quando_nenhum_arquivo_possui_skip_worktree()
+        {
+            var repo = Path.Combine(Path.GetTempPath(), "pmw-remover-vazio-" + Guid.NewGuid());
+
+            try
+            {
+                InicializarRepositorioGit(repo);
+                RastrearArquivoGit(repo, "normal.txt", "conteudo", skipWorktree: false);
+
+                var resultado = ComandoService.RemoverSkipWorktree(repo);
+
+                resultado.Should().Equal("Nenhum arquivo com skip-worktree encontrado");
+            }
+            finally
+            {
+                if (Directory.Exists(repo))
+                    Directory.Delete(repo, true);
+            }
+        }
+
+        [Fact]
+        public void Deve_remover_skip_worktree_de_arquivo_com_acentos_e_espacos_sem_escape_octal()
+        {
+            var repo = Path.Combine(Path.GetTempPath(), "pmw-remover-acento-" + Guid.NewGuid());
+            const string relativo = "Configurações/ação rápida.json";
+
+            try
+            {
+                InicializarRepositorioGit(repo);
+                RastrearArquivoGit(repo, relativo, "{}", skipWorktree: true);
+
+                var resultado = ComandoService.RemoverSkipWorktree(repo);
+
+                ObterFlagGitArquivo(repo, relativo).Should().NotBe('S');
+                resultado.Should().Equal($"{relativo}: OK");
+                var log = File.ReadAllText(_banco.CaminhoLog, Encoding.UTF8);
+                log.Should().Contain($"update-index --no-skip-worktree -- \"{relativo}\"");
+                log.Should().Contain("RESUMO");
+            }
+            finally
+            {
+                if (Directory.Exists(repo))
+                    Directory.Delete(repo, true);
+            }
+        }
+
+        [Fact]
+        public void Deve_remover_skip_worktree_de_arquivo_iniciando_com_hifen_e_com_colchetes()
+        {
+            var repo = Path.Combine(Path.GetTempPath(), "pmw-remover-especial-" + Guid.NewGuid());
+
+            try
+            {
+                InicializarRepositorioGit(repo);
+                RastrearArquivoGit(repo, "-config.txt", "a", skipWorktree: true);
+                RastrearArquivoGit(repo, "[dev].json", "b", skipWorktree: true);
+
+                var resultado = ComandoService.RemoverSkipWorktree(repo);
+
+                ObterFlagGitArquivo(repo, "-config.txt").Should().NotBe('S');
+                ObterFlagGitArquivo(repo, "[dev].json").Should().NotBe('S');
+                resultado.Should().BeEquivalentTo(["-config.txt: OK", "[dev].json: OK"]);
+            }
+            finally
+            {
+                if (Directory.Exists(repo))
+                    Directory.Delete(repo, true);
+            }
+        }
+
+        [Fact]
+        public void Deve_remover_skip_worktree_apenas_dos_arquivos_marcados()
+        {
+            var repo = Path.Combine(Path.GetTempPath(), "pmw-remover-misto-" + Guid.NewGuid());
+
+            try
+            {
+                InicializarRepositorioGit(repo);
+                RastrearArquivoGit(repo, "ignorado.txt", "a", skipWorktree: true);
+                RastrearArquivoGit(repo, "rastreado.txt", "b", skipWorktree: false);
+
+                var resultado = ComandoService.RemoverSkipWorktree(repo);
+
+                ObterFlagGitArquivo(repo, "ignorado.txt").Should().NotBe('S');
+                ObterFlagGitArquivo(repo, "rastreado.txt").Should().Be('H');
+                resultado.Should().Equal("ignorado.txt: OK");
+            }
+            finally
+            {
+                if (Directory.Exists(repo))
+                    Directory.Delete(repo, true);
+            }
+        }
+    }
+
+    private static void InicializarRepositorioGit(string caminho)
+    {
+        Directory.CreateDirectory(caminho);
+        ExecutarGitTeste(caminho, "init");
+        ExecutarGitTeste(caminho, "config", "user.email", "teste@pmw.local");
+        ExecutarGitTeste(caminho, "config", "user.name", "PMW Teste");
+    }
+
+    private static void RastrearArquivoGit(string repositorio, string caminhoRelativo, string conteudo = "conteudo", bool skipWorktree = false)
+    {
+        var caminhoCompleto = Path.Combine(repositorio, caminhoRelativo);
+        var diretorio = Path.GetDirectoryName(caminhoCompleto)!;
+        if (!Directory.Exists(diretorio))
+            Directory.CreateDirectory(diretorio);
+
+        File.WriteAllText(caminhoCompleto, conteudo, Encoding.UTF8);
+        ExecutarGitTeste(repositorio, "add", "--", caminhoRelativo);
+        if (skipWorktree)
+            ExecutarGitTeste(repositorio, "update-index", "--skip-worktree", "--", caminhoRelativo);
+    }
+
+    private static string ExecutarGitTeste(string diretorio, params string[] argumentos)
+    {
+        var inicioProcesso = new ProcessStartInfo
+        {
+            FileName = "git",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        inicioProcesso.ArgumentList.Add("-c");
+        inicioProcesso.ArgumentList.Add("core.quotepath=false");
+        inicioProcesso.ArgumentList.Add("-C");
+        inicioProcesso.ArgumentList.Add(diretorio);
+        foreach (var argumento in argumentos)
+            inicioProcesso.ArgumentList.Add(argumento);
+
+        using var processo = Process.Start(inicioProcesso)!;
+        var saida = processo.StandardOutput.ReadToEnd();
+        processo.StandardError.ReadToEnd();
+        processo.WaitForExit();
+        return saida;
+    }
+
+    private static char ObterFlagGitArquivo(string repositorio, string caminhoRelativo) =>
+        ExecutarGitTeste(repositorio, "ls-files", "-v")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .First(linha => string.Equals(linha[2..].Trim(), caminhoRelativo, StringComparison.Ordinal))[0];
+
+    [Collection("PathHelper")]
+    public class RemoverSkipWorktreeDaPasta : ComandoServiceTests, IDisposable
+    {
+        private readonly EscopoBancoTemporario _banco = new();
+
+        public void Dispose() => _banco.Dispose();
         [Fact]
         public void Deve_retornar_mensagem_quando_diretorio_nao_existe()
         {

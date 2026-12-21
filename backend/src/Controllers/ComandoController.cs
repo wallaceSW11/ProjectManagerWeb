@@ -51,6 +51,20 @@ public class ComandoController(ComandoService comandoService) : ControllerBase
         }
     }
 
+    [HttpGet("historico")]
+    public IActionResult ObterHistoricoComandos()
+    {
+        try
+        {
+            var historico = comandoService.ObterHistoricoComandos();
+            return Ok(historico);
+        }
+        catch
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Falha ao carregar o histórico de comandos.");
+        }
+    }
+
     [HttpPost("menu")]
     public async Task<IActionResult> ExecutarComandoMenu([FromBody] MenuRequestDTO menu)
     {

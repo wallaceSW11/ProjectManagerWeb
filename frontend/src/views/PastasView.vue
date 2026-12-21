@@ -1000,7 +1000,10 @@
   };
 
   const editarRepositorio = (repositorioId: string): void => {
-    router.push({ name: 'repositorios', query: { editar: repositorioId } });
+    router.push({
+      name: 'repositorios',
+      query: { editar: repositorioId, origem: 'pastas' }
+    });
   };
 
   const menusProjetos: MenuProjeto[] = [

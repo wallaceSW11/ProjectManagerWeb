@@ -1,3 +1,4 @@
+import type { IHistoricoComando } from '@/types';
 import BaseApiService from './BaseApiService';
 
 interface ComandoExecucao {
@@ -55,6 +56,10 @@ class ComandosService extends BaseApiService {
 
   async abrirHistorico(): Promise<void> {
     return await this.post('comandos/abrir-historico', {});
+  }
+
+  async obterHistorico(): Promise<IHistoricoComando[]> {
+    return await this.get<IHistoricoComando[]>('comandos/historico');
   }
 
   async abrirPastaIDE(request: AbrirPastaIDE): Promise<void> {
