@@ -1,8 +1,23 @@
+using System.Text.RegularExpressions;
+
 namespace ProjectManagerWeb.src.Utils;
 
 public class ShellExecute
 {
     private static readonly object _logLock = new();
+    private static readonly TimeSpan TimeoutRegex = TimeSpan.FromMilliseconds(100);
+    private static readonly Regex RegexTokenEnv = new(
+        @"(?<prefixo>(?:\$env:|export\s+)?GH_TOKEN\s*=\s*[""']?)[^""'\s;]+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase,
+        TimeoutRegex);
+    private static readonly Regex RegexBearer = new(
+        @"(?<prefixo>Authorization\s*:\s*Bearer\s+)[^\s""']+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase,
+        TimeoutRegex);
+    private static readonly Regex RegexCredencialUrl = new(
+        @"(?<prefixo>x-access-token\s*:\s*)[^@\s]+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase,
+        TimeoutRegex);
 
     public static string CaminhoLog => Path.Combine(PathHelper.BancoPath, "comandos-executados.txt");
 
@@ -134,7 +149,8 @@ public class ShellExecute
         {
             var timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             var perfil = !string.IsNullOrWhiteSpace(perfilTerminal) ? $" [Perfil: {perfilTerminal}]" : "";
-            var logEntry = $"[{timestamp}] {status}{perfil} - {command}{Environment.NewLine}";
+            var comandoSanitizado = MascararSegredos(command);
+            var logEntry = $"[{timestamp}] {status}{perfil} - {comandoSanitizado}{Environment.NewLine}";
 
             lock (_logLock)
             {
@@ -145,5 +161,14 @@ public class ShellExecute
         {
             Console.Error.WriteLine($"Erro ao registrar comando no log: {ex.Message}");
         }
+    }
+
+    internal static string MascararSegredos(string texto)
+    {
+        if (string.IsNullOrEmpty(texto)) return texto;
+
+        var mascarado = RegexTokenEnv.Replace(texto, "${prefixo}***");
+        mascarado = RegexBearer.Replace(mascarado, "${prefixo}***");
+        return RegexCredencialUrl.Replace(mascarado, "${prefixo}***");
     }
 }

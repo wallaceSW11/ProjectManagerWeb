@@ -59,9 +59,9 @@ public class ComandoController(ComandoService comandoService) : ControllerBase
             var historico = comandoService.ObterHistoricoComandos();
             return Ok(historico);
         }
-        catch (Exception ex)
+        catch
         {
-            return BadRequest(ex.Message);
+            return StatusCode(StatusCodes.Status500InternalServerError, "Falha ao carregar o histórico de comandos.");
         }
     }
 

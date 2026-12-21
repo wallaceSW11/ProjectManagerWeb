@@ -171,6 +171,15 @@
   };
 
   const copiarLinha = async (item: IHistoricoComando): Promise<void> => {
+    if (!navigator.clipboard?.writeText) {
+      notificar(
+        'erro',
+        'Falha ao copiar linha',
+        'Área de transferência indisponível neste contexto.'
+      );
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(item.linhaOriginal);
       notificar('sucesso', 'Linha copiada para a área de transferência');
