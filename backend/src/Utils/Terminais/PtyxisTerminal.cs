@@ -21,7 +21,8 @@ public class PtyxisTerminal : ITerminalEmulator
         psi.ArgumentList.Add("--");
         ScriptTerminalPosix.AdicionarShell(psi, shell, command, workingDirectory);
 
-        Process.Start(psi);
+        using var processo = Process.Start(psi);
+        processo?.WaitForExit(1500);
     }
 
     public List<string> ObterPerfis()
