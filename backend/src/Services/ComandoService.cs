@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using ProjectManagerWeb.src.DTOs;
 using ProjectManagerWeb.src.Utils;
@@ -146,12 +147,22 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
             {
                 var nomeArquivo = Path.GetFileName(a.Arquivo);
 
-                var destinoTemNomeArquivo = !string.IsNullOrEmpty(a.Destino)
-                    && Path.GetFileName(a.Destino).IndexOf('.') >= 0;
+                var destinoRelativo = a.Destino?.TrimStart('\\', '/');
+
+                var caminhoComDestino = string.IsNullOrEmpty(destinoRelativo)
+                    ? string.Empty
+                    : Path.Combine(menu.Diretorio, destinoRelativo);
+
+                var destinoEhPastaExistente = !string.IsNullOrEmpty(caminhoComDestino)
+                    && Directory.Exists(caminhoComDestino);
+
+                var destinoTemNomeArquivo = !string.IsNullOrEmpty(destinoRelativo)
+                    && !destinoEhPastaExistente
+                    && Path.GetFileName(destinoRelativo).IndexOf('.') >= 0;
 
                 var caminhoArquivoDestino = destinoTemNomeArquivo
-                    ? Path.Combine(menu.Diretorio, a.Destino)
-                    : Path.Combine(menu.Diretorio, a.Destino ?? "", nomeArquivo);
+                    ? caminhoComDestino
+                    : Path.Combine(menu.Diretorio, destinoRelativo ?? "", nomeArquivo);
 
                 var diretorioDestino = Path.GetDirectoryName(caminhoArquivoDestino)!;
 
@@ -216,73 +227,114 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
             CopiarDiretorioRecursivo(subDir, Path.Combine(destino, Path.GetFileName(subDir)));
     }
 
+    private sealed record ResultadoGit(bool Iniciado, int ExitCode, string Saida, string Erro);
+
+    private static ResultadoGit ExecutarGit(params string[] argumentos)
+    {
+        var inicio = new ProcessStartInfo
+        {
+            FileName = "git",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        inicio.ArgumentList.Add("-c");
+        inicio.ArgumentList.Add("core.quotepath=false");
+
+        foreach (var argumento in argumentos)
+            inicio.ArgumentList.Add(argumento);
+
+        using var processo = Process.Start(inicio);
+        if (processo is null)
+            return new ResultadoGit(false, -1, string.Empty, "Não foi possível iniciar o processo git");
+
+        var saida = new StringBuilder();
+        var erro = new StringBuilder();
+
+        processo.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                saida.AppendLine(e.Data);
+        };
+
+        processo.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                erro.AppendLine(e.Data);
+        };
+
+        processo.BeginOutputReadLine();
+        processo.BeginErrorReadLine();
+        processo.WaitForExit();
+
+        return new ResultadoGit(true, processo.ExitCode, saida.ToString().Trim(), erro.ToString().Trim());
+    }
+
     private static void AplicarSkipWorktree(string caminhoArquivo)
     {
         try
         {
-            var diretorioArquivo = Path.GetDirectoryName(caminhoArquivo)!;
-
-            var inicioProcesso = new ProcessStartInfo
+            var diretorioArquivo = Path.GetDirectoryName(caminhoArquivo);
+            if (string.IsNullOrEmpty(diretorioArquivo))
             {
-                FileName = "git",
-                Arguments = $"-C \"{diretorioArquivo}\" rev-parse --show-toplevel",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                ShellExecute.LogComando($"skip-worktree \"{caminhoArquivo}\"", "ERRO: diretório do arquivo inválido");
+                return;
+            }
 
-            using var processo = Process.Start(inicioProcesso);
-            if (processo is null) return;
+            var resultadoRaiz = ExecutarGit("-C", diretorioArquivo, "rev-parse", "--show-toplevel");
+            if (!resultadoRaiz.Iniciado || resultadoRaiz.ExitCode != 0 || string.IsNullOrEmpty(resultadoRaiz.Saida))
+            {
+                ShellExecute.LogComando(
+                    $"git -C \"{diretorioArquivo}\" rev-parse --show-toplevel",
+                    $"ERRO ({resultadoRaiz.ExitCode}): {resultadoRaiz.Erro}");
+                return;
+            }
 
-            var raizGit = processo.StandardOutput.ReadToEnd().Trim();
-            processo.WaitForExit();
-
-            if (string.IsNullOrEmpty(raizGit) || processo.ExitCode != 0) return;
-
+            var raizGit = resultadoRaiz.Saida;
             var caminhoRelativo = Path.GetRelativePath(raizGit, caminhoArquivo)
                 .Replace('\\', '/')
                 .TrimEnd('/');
 
-            var verificaRastreado = new ProcessStartInfo
+            var resultadoVerifica = ExecutarGit("-C", raizGit, "ls-files", "--", $":(icase,literal){caminhoRelativo}");
+            if (!resultadoVerifica.Iniciado || resultadoVerifica.ExitCode != 0)
             {
-                FileName = "git",
-                Arguments = $"-C \"{raizGit}\" ls-files \"{caminhoRelativo}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                ShellExecute.LogComando(
+                    $"git -C \"{raizGit}\" ls-files -- \":(icase,literal){caminhoRelativo}\"",
+                    $"ERRO ({resultadoVerifica.ExitCode}): {resultadoVerifica.Erro}");
+                return;
+            }
 
-            using var procVerifica = Process.Start(verificaRastreado);
-            if (procVerifica is null) return;
-
-            var saida = procVerifica.StandardOutput.ReadToEnd().Trim();
-            procVerifica.WaitForExit();
-
-            if (string.IsNullOrEmpty(saida)) return;
-
-            var comandoSkip = $"git -C \"{raizGit}\" update-index --skip-worktree \"{caminhoRelativo}\"";
-
-            var skipPsi = new ProcessStartInfo
+            if (string.IsNullOrEmpty(resultadoVerifica.Saida))
             {
-                FileName = "git",
-                Arguments = $"-C \"{raizGit}\" update-index --skip-worktree \"{caminhoRelativo}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                ShellExecute.LogComando(
+                    $"skip-worktree \"{caminhoRelativo}\" em \"{raizGit}\"",
+                    "IGNORADO: arquivo não rastreado pelo git");
+                return;
+            }
 
-            using var procSkip = Process.Start(skipPsi);
-            if (procSkip is null) return;
+            var caminhosEncontrados = resultadoVerifica.Saida
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-            var erroSkip = procSkip.StandardError.ReadToEnd().Trim();
-            procSkip.WaitForExit();
+            var caminhoNoIndice = caminhosEncontrados
+                .FirstOrDefault(c => string.Equals(c, caminhoRelativo, StringComparison.Ordinal))
+                ?? caminhosEncontrados[0];
 
-            ShellExecute.LogComando(comandoSkip, procSkip.ExitCode == 0 ? "OK" : $"ERRO ({procSkip.ExitCode}): {erroSkip}");
+            var comandoSkip = $"git -C \"{raizGit}\" update-index --skip-worktree -- \"{caminhoNoIndice}\"";
+            var resultadoSkip = ExecutarGit("-C", raizGit, "update-index", "--skip-worktree", "--", caminhoNoIndice);
+
+            ShellExecute.LogComando(
+                comandoSkip,
+                resultadoSkip.Iniciado && resultadoSkip.ExitCode == 0
+                    ? "OK"
+                    : $"ERRO ({resultadoSkip.ExitCode}): {resultadoSkip.Erro}");
         }
-        catch
+        catch (Exception ex)
         {
+            ShellExecute.LogComando($"skip-worktree \"{caminhoArquivo}\"", $"ERRO: {ex.Message}");
         }
     }
 
@@ -292,45 +344,25 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
 
         try
         {
-            var inicioPsi = new ProcessStartInfo
+            var resultadoRaiz = ExecutarGit("-C", diretorio, "rev-parse", "--show-toplevel");
+            if (!resultadoRaiz.Iniciado)
+                return [resultadoRaiz.Erro];
+
+            if (resultadoRaiz.ExitCode != 0 || string.IsNullOrEmpty(resultadoRaiz.Saida))
             {
-                FileName = "git",
-                Arguments = $"-C \"{diretorio}\" rev-parse --show-toplevel",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var procRaiz = Process.Start(inicioPsi);
-            if (procRaiz is null) return ["Erro ao iniciar processo"];
-
-            var raizGit = procRaiz.StandardOutput.ReadToEnd().Trim();
-            var erroRaiz = procRaiz.StandardError.ReadToEnd().Trim();
-            procRaiz.WaitForExit();
-
-            if (procRaiz.ExitCode != 0 || string.IsNullOrEmpty(raizGit))
-            {
-                resultados.Add($"Diretório não é um repositório git: {erroRaiz}");
+                resultados.Add($"Diretório não é um repositório git: {resultadoRaiz.Erro}");
                 return resultados;
             }
 
-            var listarPsi = new ProcessStartInfo
+            var raizGit = resultadoRaiz.Saida;
+            var resultadoListar = ExecutarGit("-C", raizGit, "ls-files", "-v");
+            if (!resultadoListar.Iniciado || resultadoListar.ExitCode != 0)
             {
-                FileName = "git",
-                Arguments = $"-C \"{raizGit}\" ls-files -v",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                resultados.Add($"Erro ao listar arquivos: {resultadoListar.Erro}");
+                return resultados;
+            }
 
-            using var procListar = Process.Start(listarPsi);
-            if (procListar is null) return ["Erro ao listar arquivos"];
-
-            var saida = procListar.StandardOutput.ReadToEnd();
-            procListar.WaitForExit();
-
-            var arquivosComSkip = saida
+            var arquivosComSkip = resultadoListar.Saida
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Where(l => l.StartsWith('S'))
                 .Select(l => l[2..].Trim())
@@ -345,32 +377,19 @@ public class ComandoService(RepositorioJsonService repositorioJsonService, IIDEJ
 
             foreach (var arquivo in arquivosComSkip)
             {
-                var comandoReverter = $"git -C \"{raizGit}\" update-index --no-skip-worktree \"{arquivo}\"";
+                var comandoReverter = $"git -C \"{raizGit}\" update-index --no-skip-worktree -- \"{arquivo}\"";
+                var resultadoRemover = ExecutarGit("-C", raizGit, "update-index", "--no-skip-worktree", "--", arquivo);
 
-                var removerPsi = new ProcessStartInfo
-                {
-                    FileName = "git",
-                    Arguments = $"-C \"{raizGit}\" update-index --no-skip-worktree \"{arquivo}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using var procRemover = Process.Start(removerPsi);
-                if (procRemover is null)
+                if (!resultadoRemover.Iniciado)
                 {
                     resultados.Add($"{arquivo}: erro ao iniciar processo");
                     ShellExecute.LogComando(comandoReverter, "ERRO: não foi possível iniciar o processo");
                     continue;
                 }
 
-                var erro = procRemover.StandardError.ReadToEnd().Trim();
-                procRemover.WaitForExit();
-
-                var sucesso = procRemover.ExitCode == 0;
-                resultados.Add($"{arquivo}: {(sucesso ? "OK" : $"FALHOU: {erro}")}");
-                ShellExecute.LogComando(comandoReverter, sucesso ? "OK" : $"ERRO ({procRemover.ExitCode}): {erro}");
+                var sucesso = resultadoRemover.ExitCode == 0;
+                resultados.Add($"{arquivo}: {(sucesso ? "OK" : $"FALHOU: {resultadoRemover.Erro}")}");
+                ShellExecute.LogComando(comandoReverter, sucesso ? "OK" : $"ERRO ({resultadoRemover.ExitCode}): {resultadoRemover.Erro}");
             }
 
             ShellExecute.LogComando($"ReverterSkipWorktree em {raizGit}: {arquivosComSkip.Count} arquivo(s) processado(s)", "RESUMO");
