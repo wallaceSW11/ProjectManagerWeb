@@ -46,7 +46,7 @@
         Project Manager Web
       </v-app-bar-title>
 
-      <div>
+      <div class="d-flex align-center">
         <v-btn
           class="text-none"
           @click="exibirModalClone = true"
@@ -95,34 +95,6 @@
           </v-icon>
           IDEs
         </v-btn>
-        <v-tooltip
-          text="Comandos executados"
-          location="bottom"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              icon
-              v-bind="props"
-              @click="abrirHistoricoComandos"
-            >
-              <v-icon color="primary">mdi-history</v-icon>
-            </v-btn>
-          </template>
-        </v-tooltip>
-        <v-tooltip
-          text="Gerar relatório de consumo"
-          location="bottom"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              icon
-              v-bind="props"
-              @click="abrirModalRelatorioConsumo"
-            >
-              <v-icon color="primary">mdi-file-chart-outline</v-icon>
-            </v-btn>
-          </template>
-        </v-tooltip>
         <v-btn
           v-if="featuresStore.iis"
           class="text-none"
@@ -201,16 +173,41 @@
           style="height: 32px; align-self: center"
         />
 
+        <v-tooltip
+          text="Comandos executados"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirHistoricoComandos"
+            >
+              <v-icon color="primary">mdi-history</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
+
+        <v-tooltip
+          text="Gerar relatório de consumo"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirModalRelatorioConsumo"
+            >
+              <v-icon color="primary">mdi-file-chart-outline</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
+
         <v-btn
           icon
           :to="{ name: 'configuracao' }"
         >
-          <v-icon
-            class="pr-2"
-            color="primary"
-          >
-            mdi-cog
-          </v-icon>
+          <v-icon color="primary">mdi-cog</v-icon>
         </v-btn>
 
         <v-menu
