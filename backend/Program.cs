@@ -133,9 +133,9 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
-        var nomeArquivo = Path.GetFileName(ctx.File.Name);
-        var semCache = nomeArquivo is "index.html" or "sw.js" or "registerSW.js" or "manifest.webmanifest"
-            || nomeArquivo.StartsWith("workbox-", StringComparison.OrdinalIgnoreCase);
+        var nomeArquivo = Path.GetFileName(ctx.File.Name).ToLowerInvariant();
+        var semCache = nomeArquivo is "index.html" or "sw.js" or "registersw.js" or "manifest.webmanifest"
+            || nomeArquivo.StartsWith("workbox-", StringComparison.Ordinal);
 
         if (semCache)
         {
@@ -153,19 +153,18 @@ app.MapControllers();
 
 app.Use(async (context, next) =>
 {
-    var path = context.Request.Path.Value;
-    if (path is null) return;
-    if (path.StartsWith("/api"))
+    if (context.Request.Path.StartsWithSegments("/api"))
     {
         await next();
         return;
     }
-    var filePath = Path.Combine(app.Environment.WebRootPath, path.TrimStart('/'));
-    if (File.Exists(filePath))
+
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
     {
-        await context.Response.SendFileAsync(filePath);
+        await next();
         return;
     }
+
     context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
     context.Response.Headers.Pragma = "no-cache";
     context.Response.Headers.Expires = "0";

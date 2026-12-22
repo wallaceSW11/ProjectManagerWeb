@@ -32,7 +32,8 @@ function registrarServiceWorker(): void {
       });
 
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') registration.update();
+        if (document.visibilityState === 'visible')
+          registration.update().catch(() => undefined);
       });
     } catch (error) {
       console.error('Falha ao registrar service worker:', error);

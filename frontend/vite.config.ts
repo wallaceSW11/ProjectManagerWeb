@@ -17,12 +17,22 @@ export default defineConfig({
         globIgnores: ['**/index.html'],
         runtimeCaching: [
           {
-            urlPattern: ({ request, url }) =>
-              request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+            urlPattern: ({ sameOrigin, request, url }) =>
+              sameOrigin &&
+              request.mode === 'navigate' &&
+              !/^\/api(?:\/|$)/i.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'pmw-pages',
-              networkTimeoutSeconds: 3
+              networkTimeoutSeconds: 3,
+              cacheableResponse: {
+                statuses: [200]
+              },
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 86400,
+                purgeOnQuotaError: true
+              }
             }
           }
         ]
