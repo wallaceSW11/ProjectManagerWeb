@@ -9,7 +9,6 @@ ExecStart=/opt/pmw/ProjectManagerWeb
 Restart=on-failure
 RestartSec=5
 Environment=ASPNETCORE_ENVIRONMENT=Production
-Environment=ASPNETCORE_URLS=http://localhost:2025
 Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 [Install]

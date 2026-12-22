@@ -3,13 +3,15 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using ProjectManagerWeb.src.DTOs;
+using ProjectManagerWeb.src.Utils;
 
 namespace ProjectManagerWeb.src.Services;
 
-public class VersaoService(HttpClient httpClient)
+public class VersaoService(HttpClient httpClient, ConfiguracaoService configuracaoService)
 {
     private const string RepoUrl = "wallaceSW11/ProjectManagerWeb";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
+    private static readonly string[] VariaveisGraficas = ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
     private static DateTime _ultimaConsulta = DateTime.MinValue;
     private static VersaoResponseDTO? _cache;
 
@@ -72,36 +74,124 @@ public class VersaoService(HttpClient httpClient)
         }
     }
 
-    public static void AtualizarAplicacao()
+    public async Task AtualizarAplicacaoAsync()
     {
         if (OperatingSystem.IsWindows())
+        {
             ExecutarAtualizacaoWindows();
-        else
-            ExecutarAtualizacaoLinux();
+            return;
+        }
+
+        var config = await configuracaoService.ObterConfiguracaoEmCacheAsync();
+        ExecutarAtualizacaoLinux(config.TerminalLinux);
     }
 
     private static void ExecutarAtualizacaoWindows()
     {
+        var shell = LocalizarExecutavelNoPath("pwsh.exe") ?? "powershell.exe";
         var psi = new ProcessStartInfo
         {
-            FileName = "cmd.exe",
-            Arguments = "/c start \"PMW Update\" pwsh.exe -NoExit -Command \"pmw update\"",
-            UseShellExecute = false,
-            CreateNoWindow = true
+            FileName = shell,
+            Arguments = "-NoExit -ExecutionPolicy Bypass -Command \"pmw update\"",
+            UseShellExecute = true,
+            CreateNoWindow = false
         };
-        Process.Start(psi);
+
+        var processo = Process.Start(psi);
+        if (processo is null)
+            throw new InvalidOperationException("Não foi possível iniciar o terminal de atualização no Windows.");
     }
 
-    private static void ExecutarAtualizacaoLinux()
+    private static void ExecutarAtualizacaoLinux(string? terminalPreferido)
+    {
+        if (LocalizarExecutavelNoPath("systemd-run") is null)
+            throw new InvalidOperationException("systemd-run não encontrado. Execute 'pmw update' em um terminal próprio.");
+
+        var comandoPmw = File.Exists("/usr/local/bin/pmw") ? "/usr/local/bin/pmw" : "pmw";
+        var prepararLog = "LOG_DIR=\"${XDG_STATE_HOME:-$HOME/.local/state}/pmw\"; mkdir -p \"$LOG_DIR\"; LOG_FILE=\"$LOG_DIR/update.log\"";
+        var scriptAtualizacao = $"{prepararLog}; {comandoPmw} update 2>&1 | tee \"$LOG_FILE\"; codigo=${{PIPESTATUS[0]}}; echo ''; echo \"Finalizado (código $codigo). Pressione Enter para fechar...\"; read -r _";
+        var scriptHeadless = $"{prepararLog}; {comandoPmw} update > \"$LOG_FILE\" 2>&1";
+
+        var comandoTerminal = ResolverComandoTerminalLinux(terminalPreferido, scriptAtualizacao);
+        var comandoExecucao = comandoTerminal ?? ["bash", "-c", scriptHeadless];
+        var psi = CriarProcessoSystemdRun(comandoExecucao);
+
+        var processo = Process.Start(psi);
+        if (processo is null)
+            throw new InvalidOperationException("Não foi possível iniciar o processo de atualização no Linux.");
+    }
+
+    private static ProcessStartInfo CriarProcessoSystemdRun(List<string> comandoExecucao)
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "bash",
-            Arguments = "-c \"nohup bash -c 'pmw update' > /tmp/pmw-update.log 2>&1 &\"",
+            FileName = "systemd-run",
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        Process.Start(psi);
+
+        AmbienteGrafico.Aplicar(psi);
+
+        psi.ArgumentList.Add("--user");
+        psi.ArgumentList.Add("--collect");
+        psi.ArgumentList.Add("--no-block");
+        psi.ArgumentList.Add($"--unit=pmw-update-{DateTime.UtcNow:yyyyMMddHHmmssfff}");
+
+        AdicionarVariaveisGraficasSystemdRun(psi);
+
+        foreach (var argumento in comandoExecucao)
+            psi.ArgumentList.Add(argumento);
+
+        return psi;
+    }
+
+    private static void AdicionarVariaveisGraficasSystemdRun(ProcessStartInfo psi)
+    {
+        foreach (var variavel in VariaveisGraficas)
+        {
+            if (psi.Environment.TryGetValue(variavel, out var valor) && !string.IsNullOrWhiteSpace(valor))
+                psi.ArgumentList.Add($"--setenv={variavel}={valor}");
+        }
+    }
+
+    private static List<string>? ResolverComandoTerminalLinux(string? preferido, string script)
+    {
+        var candidatos = new[] { preferido?.ToLowerInvariant(), "ptyxis", "ghostty", "gnome-terminal", "konsole", "xfce4-terminal", "xterm" }
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct()
+            .ToList();
+
+        foreach (var terminal in candidatos)
+        {
+            var executavel = LocalizarExecutavelNoPath(terminal!);
+            if (executavel is null) continue;
+
+            return terminal switch
+            {
+                "ptyxis" => [executavel, "--new-window", "--", "bash", "-c", script],
+                "ghostty" => [executavel, "-e", "bash", "-c", script],
+                "gnome-terminal" => [executavel, "--", "bash", "-c", script],
+                "konsole" => [executavel, "-e", "bash", "-c", script],
+                "xfce4-terminal" => [executavel, "-x", "bash", "-c", script],
+                _ => [executavel, "-e", "bash", "-c", script]
+            };
+        }
+
+        return null;
+    }
+
+    private static string? LocalizarExecutavelNoPath(string nome)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        foreach (var diretorio in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var caminho = Path.Combine(diretorio, nome);
+            if (File.Exists(caminho)) return caminho;
+        }
+
+        return null;
     }
 
     private static string ObterVersaoAtual()

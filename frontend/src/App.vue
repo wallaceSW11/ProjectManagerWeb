@@ -410,6 +410,8 @@
   };
 
   const atualizarAgora = async () => {
+    const versaoAnterior = versaoStore.versaoAtual;
+
     try {
       await versaoStore.atualizarAplicacao();
     } catch {
@@ -435,17 +437,25 @@
         const verificar = async () => {
           tentativas++;
           try {
-            const resposta = await fetch('/api/versao');
-            if (resposta.ok && servidorFicouOffline) {
-              resolve();
-              return;
+            const resposta = await fetch('/api/versao', { cache: 'no-store' });
+            if (resposta.ok) {
+              const dados = await resposta.json();
+              const versaoMudou =
+                versaoAnterior &&
+                dados?.versaoAtual &&
+                dados.versaoAtual !== versaoAnterior;
+
+              if (servidorFicouOffline || versaoMudou) {
+                resolve(true);
+                return;
+              }
             }
           } catch {
             servidorFicouOffline = true;
           }
 
           if (tentativas >= maxTentativas) {
-            resolve();
+            resolve(false);
             return;
           }
 
@@ -456,7 +466,16 @@
       });
     };
 
-    await aguardarReinicio();
+    const reiniciou = await aguardarReinicio();
+    if (!reiniciou) {
+      notificar(
+        'aviso',
+        'Servidor ainda não respondeu',
+        'Acompanhe o terminal e recarregue a página ao concluir.'
+      );
+      return;
+    }
+
     window.location.reload();
   };
 
