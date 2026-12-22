@@ -8,6 +8,35 @@ export default defineConfig({
     vue(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
+      workbox: {
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        navigateFallback: null,
+        globIgnores: ['**/index.html'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ sameOrigin, request, url }) =>
+              sameOrigin &&
+              request.mode === 'navigate' &&
+              !/^\/api(?:\/|$)/i.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'pmw-pages',
+              networkTimeoutSeconds: 3,
+              cacheableResponse: {
+                statuses: [200]
+              },
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 86400,
+                purgeOnQuotaError: true
+              }
+            }
+          }
+        ]
+      },
       manifest: {
         id: '/',
         name: 'Project Manager Web',

@@ -21,10 +21,17 @@ public class VersaoController(VersaoService versaoService) : ControllerBase
     }
 
     [HttpPost("atualizar-aplicacao")]
-    public IActionResult AtualizarAplicacao()
+    public async Task<IActionResult> AtualizarAplicacao()
     {
-        VersaoService.AtualizarAplicacao();
-        return Ok();
+        try
+        {
+            await versaoService.AtualizarAplicacaoAsync();
+            return Ok();
+        }
+        catch
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Falha ao iniciar atualização.");
+        }
     }
 
     [HttpGet("features")]

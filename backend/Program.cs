@@ -129,24 +129,45 @@ if (app.Environment.IsDevelopment())
 app.UseCors("AllowAll");
 app.UseWebSockets();
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var nomeArquivo = Path.GetFileName(ctx.File.Name).ToLowerInvariant();
+        var semCache = nomeArquivo is "index.html" or "sw.js" or "registersw.js" or "manifest.webmanifest"
+            || nomeArquivo.StartsWith("workbox-", StringComparison.Ordinal);
+
+        if (semCache)
+        {
+            ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            ctx.Context.Response.Headers.Pragma = "no-cache";
+            ctx.Context.Response.Headers.Expires = "0";
+            return;
+        }
+
+        if (ctx.Context.Request.Path.StartsWithSegments("/assets"))
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    }
+});
 app.MapControllers();
 
 app.Use(async (context, next) =>
 {
-    var path = context.Request.Path.Value;
-    if (path is null) return;
-    if (path.StartsWith("/api"))
+    if (context.Request.Path.StartsWithSegments("/api"))
     {
         await next();
         return;
     }
-    var filePath = Path.Combine(app.Environment.WebRootPath, path.TrimStart('/'));
-    if (File.Exists(filePath))
+
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
     {
-        await context.Response.SendFileAsync(filePath);
+        await next();
         return;
     }
+
+    context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+    context.Response.Headers.Pragma = "no-cache";
+    context.Response.Headers.Expires = "0";
     context.Response.ContentType = "text/html";
     await context.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "index.html"));
 });

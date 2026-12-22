@@ -46,7 +46,7 @@
         Project Manager Web
       </v-app-bar-title>
 
-      <div>
+      <div class="d-flex align-center">
         <v-btn
           class="text-none"
           @click="exibirModalClone = true"
@@ -95,34 +95,6 @@
           </v-icon>
           IDEs
         </v-btn>
-        <v-tooltip
-          text="Comandos executados"
-          location="bottom"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              icon
-              v-bind="props"
-              @click="abrirHistoricoComandos"
-            >
-              <v-icon color="primary">mdi-history</v-icon>
-            </v-btn>
-          </template>
-        </v-tooltip>
-        <v-tooltip
-          text="Gerar relatório de consumo"
-          location="bottom"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              icon
-              v-bind="props"
-              @click="abrirModalRelatorioConsumo"
-            >
-              <v-icon color="primary">mdi-file-chart-outline</v-icon>
-            </v-btn>
-          </template>
-        </v-tooltip>
         <v-btn
           v-if="featuresStore.iis"
           class="text-none"
@@ -201,16 +173,41 @@
           style="height: 32px; align-self: center"
         />
 
+        <v-tooltip
+          text="Comandos executados"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirHistoricoComandos"
+            >
+              <v-icon color="primary">mdi-history</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
+
+        <v-tooltip
+          text="Gerar relatório de consumo"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <v-btn
+              icon
+              v-bind="props"
+              @click="abrirModalRelatorioConsumo"
+            >
+              <v-icon color="primary">mdi-file-chart-outline</v-icon>
+            </v-btn>
+          </template>
+        </v-tooltip>
+
         <v-btn
           icon
           :to="{ name: 'configuracao' }"
         >
-          <v-icon
-            class="pr-2"
-            color="primary"
-          >
-            mdi-cog
-          </v-icon>
+          <v-icon color="primary">mdi-cog</v-icon>
         </v-btn>
 
         <v-menu
@@ -413,6 +410,8 @@
   };
 
   const atualizarAgora = async () => {
+    const versaoAnterior = versaoStore.versaoAtual;
+
     try {
       await versaoStore.atualizarAplicacao();
     } catch {
@@ -438,17 +437,25 @@
         const verificar = async () => {
           tentativas++;
           try {
-            const resposta = await fetch('/api/versao');
-            if (resposta.ok && servidorFicouOffline) {
-              resolve();
-              return;
+            const resposta = await fetch('/api/versao', { cache: 'no-store' });
+            if (resposta.ok) {
+              const dados = await resposta.json();
+              const versaoMudou =
+                versaoAnterior &&
+                dados?.versaoAtual &&
+                dados.versaoAtual !== versaoAnterior;
+
+              if (servidorFicouOffline || versaoMudou) {
+                resolve(true);
+                return;
+              }
             }
           } catch {
             servidorFicouOffline = true;
           }
 
           if (tentativas >= maxTentativas) {
-            resolve();
+            resolve(false);
             return;
           }
 
@@ -459,7 +466,16 @@
       });
     };
 
-    await aguardarReinicio();
+    const reiniciou = await aguardarReinicio();
+    if (!reiniciou) {
+      notificar(
+        'aviso',
+        'Servidor ainda não respondeu',
+        'Acompanhe o terminal e recarregue a página ao concluir.'
+      );
+      return;
+    }
+
     window.location.reload();
   };
 

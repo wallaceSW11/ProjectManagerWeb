@@ -12,7 +12,7 @@ param(
     [string]$Pasta = ""    # opcional: diretório da aplicação
 )
 
-$PMW_TOOLS = "C:\inetpub\wwwroot\PMW-Tools"
+$PMW_TOOLS = if ($PSScriptRoot) { $PSScriptRoot } else { "C:\inetpub\wwwroot\PMW-Tools" }
 $CONFIG_FILE = Join-Path $PMW_TOOLS "pmw-dir.txt"
 $REPO      = "wallaceSW11/ProjectManagerWeb"
 
@@ -103,9 +103,13 @@ function Status-PMW {
 }
 
 function Garantir-RegraFirewall {
-    if (-not (Get-NetFirewallRule -DisplayName "PMW" -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName "PMW" -Direction Inbound -Protocol TCP -LocalPort 2025 -Action Allow -Profile Any | Out-Null
-        Write-Host "   Regra de firewall 'PMW' criada (porta 2025)"
+    try {
+        if (-not (Get-NetFirewallRule -DisplayName "PMW" -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName "PMW" -Direction Inbound -Protocol TCP -LocalPort 2025 -Action Allow -Profile Private,Domain -ErrorAction Stop | Out-Null
+            Write-Host "   Regra de firewall 'PMW' criada (porta 2025, redes privadas/domínio)"
+        }
+    } catch {
+        Write-Host "⚠️  Não foi possível configurar a regra de firewall (execute como Administrador se precisar de acesso pela rede): $_" -ForegroundColor Yellow
     }
 }
 
@@ -166,101 +170,122 @@ function Install-PMW {
 }
 
 function Update-PMW {
+    $ErrorActionPreference = "Stop"
+    $ProgressPreference = "SilentlyContinue"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Write-Host "🔄 Atualizando PMW..." -ForegroundColor Cyan
 
     $dir = Get-PmwDir
     if (-not $dir) { return }
 
-    # Para o processo
-    $proc = Get-Process -Name "ProjectManagerWeb" -ErrorAction SilentlyContinue
-    if ($proc) {
-        Stop-Process -Name "ProjectManagerWeb" -Force
-        Write-Host "   PMW parado."
-        Start-Sleep -Seconds 2
-    }
-
-    # Backup com data/hora
-    $dataHora = Get-Date -Format "yyyyMMdd_HHmmss"
-    $pastaPai = Split-Path $dir -Parent
-    $pmwBkps = Join-Path $pastaPai "PMW-Bkps"
-    if (-not (Test-Path $pmwBkps)) { New-Item -ItemType Directory -Path $pmwBkps -Force | Out-Null }
-    $backupDir = Join-Path $pmwBkps $dataHora
-    $appBkp = Join-Path $backupDir "app"
-    $bancoBkp = Join-Path $backupDir "banco"
-
-    if (Test-Path $dir) {
-        Write-Host "   Criando backup da aplicação em $appBkp ..."
-        New-Item -ItemType Directory -Path $appBkp -Force | Out-Null
-        Copy-Item -Path "$dir\*" -Destination $appBkp -Recurse -Force
-    }
-
-    $bancoOrigem = Join-Path $env:APPDATA "PMW\Banco"
-    if (Test-Path $bancoOrigem) {
-        Write-Host "   Criando backup do banco em $bancoBkp ..."
-        New-Item -ItemType Directory -Path $bancoBkp -Force | Out-Null
-        Copy-Item -Path "$bancoOrigem\*" -Destination $bancoBkp -Recurse -Force
-    }
-
-    Write-Host "   Backup concluído em $backupDir"
-
-    # Buscar último release
-    $apiUrl = "https://api.github.com/repos/$REPO/releases/latest"
-    Write-Host "   Buscando último release..."
-    try {
-        $release = Invoke-RestMethod -Uri $apiUrl -Headers @{ "User-Agent" = "PMW-Updater" }
-    } catch {
-        Write-Host "❌ Falha ao buscar release: $_" -ForegroundColor Red
-        exit 1
-    }
-
-    $versao = $release.tag_name
-    $asset = $release.assets | Where-Object { $_.name -like "PMW_Windows_*.zip" } | Select-Object -First 1
-
-    if (-not $asset) {
-        Write-Host "❌ Nenhum artefato Windows encontrado no release $versao" -ForegroundColor Red
-        exit 1
-    }
-
-    Write-Host "   Versão: $versao"
-    Write-Host "   Arquivo: $($asset.name)"
-
-    # Baixar
     $tempZip = "$env:TEMP\PMW_update.zip"
-    Write-Host "   Baixando..."
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempZip -Headers @{ "User-Agent" = "PMW-Updater" }
-
-    # Extrair
     $tempDir = "$env:TEMP\PMW_update"
-    if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force }
-    Expand-Archive -Path $tempZip -DestinationPath $tempDir -Force
+    $appBkp = $null
+    $backupConcluido = $false
+    $servicoParado = $false
 
-    # Copiar para destino (preserva appsettings.json)
-    Write-Host "   Instalando em $dir..."
-    Get-ChildItem -Path $tempDir | Where-Object { $_.Name -ne "appsettings.json" } | ForEach-Object {
-        Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
+    try {
+        # Buscar último release antes de parar o serviço
+        $apiUrl = "https://api.github.com/repos/$REPO/releases/latest"
+        Write-Host "   Buscando último release..."
+        $release = Invoke-RestMethod -Uri $apiUrl -Headers @{ "User-Agent" = "PMW-Updater" } -TimeoutSec 60
+
+        $versao = $release.tag_name
+        $asset = $release.assets | Where-Object { $_.name -like "PMW_Windows_*.zip" } | Select-Object -First 1
+
+        if (-not $asset) {
+            throw "Nenhum artefato Windows encontrado no release $versao"
+        }
+
+        Write-Host "   Versão: $versao"
+        Write-Host "   Arquivo: $($asset.name)"
+
+        # Baixar e extrair antes de parar o serviço
+        Write-Host "   Baixando..."
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempZip -Headers @{ "User-Agent" = "PMW-Updater" } -TimeoutSec 300
+
+        if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force }
+        Expand-Archive -Path $tempZip -DestinationPath $tempDir -Force
+
+        # Para apenas o executável deste diretório de instalação
+        $exeAlvo = Join-Path $dir "ProjectManagerWeb.exe"
+        $procs = Get-Process -Name "ProjectManagerWeb" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exeAlvo }
+        if ($procs) {
+            foreach ($p in $procs) {
+                Stop-Process -Id $p.Id -Force
+            }
+            Write-Host "   PMW parado."
+            $servicoParado = $true
+            Start-Sleep -Seconds 2
+        }
+
+        # Backup com data/hora
+        $dataHora = Get-Date -Format "yyyyMMdd_HHmmss"
+        $pastaPai = Split-Path $dir -Parent
+        $pmwBkps = Join-Path $pastaPai "PMW-Bkps"
+        if (-not (Test-Path $pmwBkps)) { New-Item -ItemType Directory -Path $pmwBkps -Force | Out-Null }
+        $backupDir = Join-Path $pmwBkps $dataHora
+        $appBkp = Join-Path $backupDir "app"
+        $bancoBkp = Join-Path $backupDir "banco"
+
+        if (Test-Path $dir) {
+            Write-Host "   Criando backup da aplicação em $appBkp ..."
+            New-Item -ItemType Directory -Path $appBkp -Force | Out-Null
+            Copy-Item -Path "$dir\*" -Destination $appBkp -Recurse -Force
+            $backupConcluido = $true
+        }
+
+        $bancoOrigem = Join-Path $env:APPDATA "PMW\Banco"
+        if (Test-Path $bancoOrigem) {
+            Write-Host "   Criando backup do banco em $bancoBkp ..."
+            New-Item -ItemType Directory -Path $bancoBkp -Force | Out-Null
+            Copy-Item -Path "$bancoOrigem\*" -Destination $bancoBkp -Recurse -Force
+        }
+
+        Write-Host "   Backup concluído em $backupDir"
+
+        # Copiar para destino (preserva appsettings.json se já existir)
+        $appsettingsExiste = Test-Path (Join-Path $dir "appsettings.json")
+        Write-Host "   Instalando em $dir..."
+        Get-ChildItem -Path $tempDir | Where-Object { -not ($appsettingsExiste -and $_.Name -eq "appsettings.json") } | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination $dir -Recurse -Force
+        }
+
+        # Atualiza scripts de infra
+        $infraDir = Join-Path $tempDir "infra"
+        if (Test-Path $infraDir) {
+            if (-not (Test-Path $PMW_TOOLS)) { New-Item -ItemType Directory -Path $PMW_TOOLS -Force | Out-Null }
+            foreach ($script in @("pmw.ps1", "pmw-start.vbs", "pmw-start.bat")) {
+                $origemScript = Join-Path $infraDir $script
+                if (Test-Path $origemScript) {
+                    Copy-Item $origemScript $PMW_TOOLS -Force
+                }
+            }
+            Remove-Item "$dir\infra" -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        Write-Host "✅ Atualização concluída." -ForegroundColor Green
+
+        # Garante a regra de firewall para acesso pela rede
+        Garantir-RegraFirewall
+
+        # Iniciar
+        Start-PMW
+    } catch {
+        Write-Host "❌ Falha na atualização: $_" -ForegroundColor Red
+        if ($servicoParado) {
+            if ($backupConcluido -and $appBkp -and (Test-Path $appBkp)) {
+                Write-Host "   Restaurando backup de $appBkp ..." -ForegroundColor Yellow
+                Copy-Item -Path "$appBkp\*" -Destination $dir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "   Reiniciando versão anterior..." -ForegroundColor Yellow
+            Start-PMW
+        }
+        exit 1
+    } finally {
+        Remove-Item $tempZip -Force -ErrorAction SilentlyContinue
+        Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
-
-    # Atualiza scripts de infra
-    $infraDir = Join-Path $tempDir "infra"
-    if (Test-Path $infraDir) {
-        if (-not (Test-Path $PMW_TOOLS)) { New-Item -ItemType Directory -Path $PMW_TOOLS -Force | Out-Null }
-        Copy-Item "$infraDir\pmw.ps1" $PMW_TOOLS -Force
-        Copy-Item "$infraDir\pmw-start.vbs" $PMW_TOOLS -Force
-        Copy-Item "$infraDir\pmw-start.bat" $PMW_TOOLS -Force
-        Remove-Item "$dir\infra" -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    # Limpar
-    Remove-Item $tempZip -Force -ErrorAction SilentlyContinue
-    Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-
-    Write-Host "✅ Atualização concluída." -ForegroundColor Green
-
-    # Garante a regra de firewall para acesso pela rede
-    Garantir-RegraFirewall
-
-    # Iniciar
-    Start-PMW
 }
 
 # ============================================================
