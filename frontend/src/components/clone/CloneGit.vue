@@ -133,7 +133,14 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, reactive, ref, watch } from 'vue';
+  import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    reactive,
+    ref,
+    watch
+  } from 'vue';
   import type { IClone } from '@/types';
   import CloneModel from '@/models/CloneModel';
   import CloneService from '@/services/CloneService';
@@ -161,6 +168,7 @@
   const codigoTarefaInput = ref<string>('');
   const campoCodigoTarefa = ref<any>(null);
   const campoDescricao = ref<any>(null);
+  let timerAtualizarPastas: ReturnType<typeof setTimeout> | null = null;
 
   const obrigatorio = [(v: string) => !!v || 'Obrigatório'];
 
@@ -391,7 +399,7 @@
       return false;
     } catch {
       branchInvalida.value = false;
-      hintBranch.value = '';
+      hintBranch.value = 'Não foi possível validar a branch no remoto';
       return true;
     } finally {
       validandoBranch.value = false;
@@ -423,7 +431,8 @@
 
     fecharClone();
     notificar('sucesso', 'Clone iniciado');
-    setTimeout(atualizarListaPastas, 5000);
+    if (timerAtualizarPastas) clearTimeout(timerAtualizarPastas);
+    timerAtualizarPastas = setTimeout(atualizarListaPastas, 5000);
 
     CloneService.clonar(payload).catch(() => {
       notificar('erro', 'Falha ao clonar');
@@ -435,7 +444,16 @@
 
     const chaveBranchs = 'branchs';
     const branchsSalvas = localStorage.getItem(chaveBranchs);
-    const lista: string[] = branchsSalvas ? JSON.parse(branchsSalvas) : [];
+    let lista: string[] = [];
+
+    if (branchsSalvas) {
+      try {
+        const parsed = JSON.parse(branchsSalvas);
+        lista = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        lista = [];
+      }
+    }
 
     if (!lista.includes(branch)) {
       lista.push(branch);
@@ -475,6 +493,10 @@
     branchInvalida.value = false;
     hintBranch.value = '';
   };
+
+  onBeforeUnmount(() => {
+    if (timerAtualizarPastas) clearTimeout(timerAtualizarPastas);
+  });
 </script>
 
 <style scoped>
