@@ -4,24 +4,29 @@ namespace ProjectManagerWeb.src.Services;
 
 public class GitCommandRunner : IGitCommandRunner
 {
-    public async Task<ComandoResultado> RunAsync(string command, string? sshKey = null)
+    public async Task<ComandoResultado> RunAsync(IReadOnlyList<string> args, string? sshKey = null)
     {
-        var useShell = OperatingSystem.IsWindows();
-
         var psi = new ProcessStartInfo
         {
-            FileName = useShell ? "git" : "bash",
-            Arguments = useShell ? command["git ".Length..] : $"-c \"{command.Replace("\"", "\\\"")}\"",
+            FileName = "git",
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
 
-        if (!string.IsNullOrEmpty(sshKey))
-            psi.EnvironmentVariables["GIT_SSH_COMMAND"] = $"ssh -i \"{sshKey}\"";
+        foreach (var arg in args)
+            psi.ArgumentList.Add(arg);
 
-        if (!useShell)
+        if (!string.IsNullOrEmpty(sshKey))
+        {
+            if (ContemCaractereControle(sshKey))
+                return new ComandoResultado(string.Empty, "Caminho de chave SSH inválido", -1);
+
+            psi.EnvironmentVariables["GIT_SSH_COMMAND"] = $"ssh -i {EscaparPosix(sshKey)}";
+        }
+
+        if (!OperatingSystem.IsWindows())
         {
             var sshSock = Environment.GetEnvironmentVariable("SSH_AUTH_SOCK");
             if (!string.IsNullOrEmpty(sshSock))
@@ -41,6 +46,12 @@ public class GitCommandRunner : IGitCommandRunner
 
         return new ComandoResultado(output, FiltrarWarnings(error), processo.ExitCode);
     }
+
+    private static bool ContemCaractereControle(string valor) =>
+        valor.IndexOfAny(['\0', '\r', '\n']) >= 0;
+
+    internal static string EscaparPosix(string valor) =>
+        $"'{valor.Replace("'", "'\\''")}'";
 
     internal static string FiltrarWarnings(string stderr)
     {

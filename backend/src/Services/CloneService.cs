@@ -21,7 +21,19 @@ public class CloneService
 
     public async Task<(bool Existe, string? Erro)> VerificarBranchExisteAsync(string url, string branch, string? caminhoChaveSSH = null)
     {
-        var resultado = await _gitRunner.RunAsync($"git ls-remote --heads \"{url}\" \"{branch}\"", caminhoChaveSSH);
+        var urlLimpa = url.Trim();
+        var branchLimpa = branch.Trim();
+
+        if (!EhUrlGitSegura(urlLimpa))
+            return (false, "URL de repositório inválida");
+
+        if (!EhRefGitSegura(branchLimpa))
+            return (false, "Nome de branch inválido");
+
+        if (!EhCaminhoChaveSSHSeguro(caminhoChaveSSH))
+            return (false, "Caminho de chave SSH inválido");
+
+        var resultado = await _gitRunner.RunAsync(["ls-remote", "--heads", "--", urlLimpa, branchLimpa], caminhoChaveSSH);
 
         if (resultado.ExitCode != 0)
         {
@@ -36,7 +48,11 @@ public class CloneService
 
     public async Task<string> DetectarBranchPrincipalAsync(string url, string? caminhoChaveSSH = null)
     {
-        var resultado = await _gitRunner.RunAsync($"git ls-remote --symref \"{url}\" HEAD", caminhoChaveSSH);
+        var urlLimpa = url.Trim();
+        if (!EhUrlGitSegura(urlLimpa) || !EhCaminhoChaveSSHSeguro(caminhoChaveSSH))
+            return string.Empty;
+
+        var resultado = await _gitRunner.RunAsync(["ls-remote", "--symref", "--", urlLimpa, "HEAD"], caminhoChaveSSH);
 
         if (resultado.ExitCode != 0) return string.Empty;
 
@@ -46,13 +62,13 @@ public class CloneService
 
         if (linha is null) return string.Empty;
 
-        return linha.Replace("ref: refs/heads/", "").Split('\t')[0].Trim();
+        var branch = linha.Replace("ref: refs/heads/", "").Split('\t')[0].Trim();
+        return EhRefGitSegura(branch) ? branch : string.Empty;
     }
 
     public async Task<bool> Clonar(CloneRequestDTO clone)
     {
-        var nomePasta = $"{clone.Codigo}_{clone.Descricao.Replace(" ", "_")}";
-        var diretorioCompleto = Path.Combine(clone.DiretorioRaiz, nomePasta);
+        var diretorioCompleto = MontarDiretorioClone(clone.DiretorioRaiz, clone.Codigo, clone.Descricao);
 
         if (!Directory.Exists(diretorioCompleto))
             Directory.CreateDirectory(diretorioCompleto);
@@ -61,6 +77,12 @@ public class CloneService
 
         if (gitPrincipal is null)
             return false;
+
+        if (!EhUrlGitSegura(gitPrincipal.Url ?? string.Empty))
+            throw new Exception("URL de repositório inválida.");
+
+        if (!EhCaminhoChaveSSHSeguro(gitPrincipal.CaminhoChaveSSH))
+            throw new Exception("Caminho de chave SSH inválido.");
 
         var branchPrincipal = string.Empty;
         var branchOrigemExisteNoRemoto = true;
@@ -87,16 +109,10 @@ public class CloneService
                 throw new Exception($"Não foi possível detectar a branch principal do repositório para criar a branch '{clone.Branch}'.");
         }
 
-        var tokenExport = string.IsNullOrEmpty(gitPrincipal.GitHubToken)
-            ? string.Empty
-            : $"export GH_TOKEN=\"{gitPrincipal.GitHubToken}\"; ";
-
-        var sshExport = string.IsNullOrEmpty(gitPrincipal.CaminhoChaveSSH)
-            ? string.Empty
-            : $"export GIT_SSH_COMMAND=\"ssh -i {gitPrincipal.CaminhoChaveSSH}\"; ";
+        var sshExport = MontarExportSsh(gitPrincipal.CaminhoChaveSSH);
 
         var extrasPrincipal = ObterBranchesExtras(gitPrincipal.BranchBase, gitPrincipal.BranchesAdicionais);
-        var scriptPrincipal = tokenExport + sshExport + MontarScript(diretorioCompleto, gitPrincipal.Url!, gitPrincipal.Nome, cloneNormalizado, branchPrincipal, extrasPrincipal, gitPrincipal.ComandoAposClone, branchOrigemExisteNoRemoto);
+        var scriptPrincipal = sshExport + MontarScript(diretorioCompleto, gitPrincipal.Url!, gitPrincipal.Nome, cloneNormalizado, branchPrincipal, extrasPrincipal, gitPrincipal.ComandoAposClone, branchOrigemExisteNoRemoto);
         ShellExecute.ExecutarComando(scriptPrincipal, githubToken: gitPrincipal.GitHubToken);
 
         if (clone.BaixarAgregados && gitPrincipal.Agregados is not null)
@@ -106,13 +122,10 @@ public class CloneService
                 var agregado = await _repositorioJson.GetByIdAsync(identificadorAgregado);
                 if (agregado is null) continue;
 
-                var tokenExportAgregado = string.IsNullOrEmpty(agregado.GitHubToken)
-                    ? string.Empty
-                    : $"export GH_TOKEN=\"{agregado.GitHubToken}\"; ";
+                if (!EhUrlGitSegura(agregado.Url ?? string.Empty) || !EhCaminhoChaveSSHSeguro(agregado.CaminhoChaveSSH))
+                    continue;
 
-                var sshExportAgregado = string.IsNullOrEmpty(agregado.CaminhoChaveSSH)
-                    ? string.Empty
-                    : $"export GIT_SSH_COMMAND=\"ssh -i {agregado.CaminhoChaveSSH}\"; ";
+                var sshExportAgregado = MontarExportSsh(agregado.CaminhoChaveSSH);
 
                 var branchPrincipalAgregado = string.Empty;
                 var branchOrigemExisteNoAgregado = true;
@@ -136,12 +149,20 @@ public class CloneService
                 }
 
                 var extrasAgregado = ObterBranchesExtras(agregado.BranchBase, agregado.BranchesAdicionais);
-                var scriptAgregado = tokenExportAgregado + sshExportAgregado + MontarScript(diretorioCompleto, agregado.Url!, agregado.Nome, cloneAgregado, branchPrincipalAgregado, extrasAgregado, agregado.ComandoAposClone, branchOrigemExisteNoAgregado);
+                var scriptAgregado = sshExportAgregado + MontarScript(diretorioCompleto, agregado.Url!, agregado.Nome, cloneAgregado, branchPrincipalAgregado, extrasAgregado, agregado.ComandoAposClone, branchOrigemExisteNoAgregado);
                 ShellExecute.ExecutarComando(scriptAgregado, githubToken: agregado.GitHubToken);
             }
         }
 
         return true;
+    }
+
+    private static string MontarExportSsh(string? caminhoChaveSSH)
+    {
+        if (string.IsNullOrEmpty(caminhoChaveSSH)) return string.Empty;
+
+        var valor = $"ssh -i {GitCommandRunner.EscaparPosix(caminhoChaveSSH)}";
+        return $"export GIT_SSH_COMMAND={ShellExecute.EscaparValorShell(valor)}; ";
     }
 
     private static readonly HashSet<string> TiposBranchPermitidos = new(StringComparer.OrdinalIgnoreCase)
@@ -171,9 +192,9 @@ public class CloneService
         StringBuilder script = new();
 
         script
-            .Append($"cd \"{diretorioCompleto}\"; ")
-            .Append($"git clone {filter}--branch {branchParaClone} \"{url}\"; ")
-            .Append($"cd \"{nomeRepo}\"; ");
+            .Append($"cd {ShellExecute.EscaparValorShell(diretorioCompleto)}; ")
+            .Append($"git clone {filter}--branch {branchParaClone} -- {ShellExecute.EscaparValorShell(url)}; ")
+            .Append($"cd {ShellExecute.EscaparValorShell(nomeRepo)}; ");
 
         if (ehNaoBase && branchOrigemExisteNoRemoto && !string.IsNullOrEmpty(branchLimpa))
         {
@@ -228,6 +249,55 @@ public class CloneService
                 .Where(b => !string.IsNullOrWhiteSpace(b) && EhRefGitSegura(b.Trim()))
                 .Select(b => b.Trim()));
         return extras.Distinct().ToList();
+    }
+
+    internal static string MontarDiretorioClone(string diretorioRaiz, string codigo, string descricao)
+    {
+        if (string.IsNullOrWhiteSpace(diretorioRaiz) || string.IsNullOrWhiteSpace(codigo) || string.IsNullOrWhiteSpace(descricao))
+            throw new ArgumentException("Diretório raiz, código e descrição são obrigatórios.");
+
+        if (ContemSeparadorOuTraversal(codigo) || ContemSeparadorOuTraversal(descricao))
+            throw new ArgumentException("Código ou descrição contém caracteres de caminho inválidos.");
+
+        var raizCompleta = Path.GetFullPath(diretorioRaiz);
+        var raizComSeparador = raizCompleta.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var nomePasta = $"{codigo.Trim()}_{descricao.Trim().Replace(" ", "_")}";
+        var destinoCompleto = Path.GetFullPath(Path.Combine(raizCompleta, nomePasta));
+        var comparacao = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        if (!destinoCompleto.StartsWith(raizComSeparador, comparacao))
+            throw new ArgumentException("Caminho de destino inválido.");
+
+        return destinoCompleto;
+    }
+
+    private static bool ContemSeparadorOuTraversal(string valor) =>
+        valor.IndexOfAny(['/', '\\', '\0', '\r', '\n']) >= 0
+        || valor.Contains("..");
+
+    internal static bool EhUrlGitSegura(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.IndexOfAny(['\0', '\r', '\n']) >= 0) return false;
+
+        var limpa = url.Trim();
+        if (limpa.StartsWith('-')) return false;
+
+        var esquemaHttpOuSsh = limpa.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || limpa.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || limpa.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)
+            || limpa.StartsWith("git://", StringComparison.OrdinalIgnoreCase);
+
+        if (esquemaHttpOuSsh) return Uri.TryCreate(limpa, UriKind.Absolute, out _);
+
+        return Regex.IsMatch(limpa, @"\A[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._/\-]+\z");
+    }
+
+    internal static bool EhCaminhoChaveSSHSeguro(string? caminho)
+    {
+        if (string.IsNullOrEmpty(caminho)) return true;
+
+        return !caminho.StartsWith('-')
+            && caminho.IndexOfAny(['\0', '\r', '\n', '"', '\'', '`', '$', ';', '&', '|', '<', '>']) < 0;
     }
 
     internal static bool EhRefGitSegura(string branch) =>

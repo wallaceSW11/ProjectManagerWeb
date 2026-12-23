@@ -132,13 +132,24 @@ public class ShellExecute
         }
     }
 
+    internal static string EscaparValorShell(string valor)
+    {
+        if (valor.IndexOfAny(['\0', '\r', '\n']) >= 0)
+            throw new ArgumentException("Valor contém caracteres de controle inválidos.");
+
+        return OperatingSystem.IsWindows()
+            ? $"'{valor.Replace("'", "''")}'"
+            : $"'{valor.Replace("'", "'\\''")}'";
+    }
+
     private static string InjetarToken(string command, string? githubToken)
     {
         if (string.IsNullOrWhiteSpace(githubToken)) return command;
 
+        var tokenEscapado = EscaparValorShell(githubToken);
         var prefix = OperatingSystem.IsWindows()
-            ? $"$env:GH_TOKEN=\"{githubToken}\"; "
-            : $"export GH_TOKEN=\"{githubToken}\"; ";
+            ? $"$env:GH_TOKEN={tokenEscapado}; "
+            : $"export GH_TOKEN={tokenEscapado}; ";
 
         return prefix + command;
     }
@@ -159,7 +170,7 @@ public class ShellExecute
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Erro ao registrar comando no log: {ex.Message}");
+            System.Diagnostics.Trace.TraceError($"Erro ao registrar comando no log: {ex.Message}");
         }
     }
 
