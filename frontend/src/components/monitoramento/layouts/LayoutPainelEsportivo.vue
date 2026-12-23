@@ -1,17 +1,31 @@
 <template>
   <section class="painel-esportivo">
-    <v-btn
-      v-if="suportaTelaCheia"
-      class="painel-esportivo-tela-cheia"
-      icon
-      variant="plain"
-      size="small"
-      :ripple="false"
-      :title="tituloTelaCheia"
-      @click="alternarTelaCheia"
-    >
-      <v-icon size="20">{{ iconeTelaCheia }}</v-icon>
-    </v-btn>
+    <div class="painel-esportivo-acoes">
+      <v-btn
+        class="painel-esportivo-acao"
+        icon
+        variant="plain"
+        size="small"
+        :ripple="false"
+        title="Atualizar tela"
+        @click="atualizarPagina"
+      >
+        <v-icon size="20">mdi-refresh</v-icon>
+      </v-btn>
+
+      <v-btn
+        v-if="suportaTelaCheia"
+        class="painel-esportivo-acao"
+        icon
+        variant="plain"
+        size="small"
+        :ripple="false"
+        :title="tituloTelaCheia"
+        @click="alternarTelaCheia"
+      >
+        <v-icon size="20">{{ iconeTelaCheia }}</v-icon>
+      </v-btn>
+    </div>
 
     <article class="painel-esportivo-instrumento">
       <div class="painel-esportivo-cpu-nome">{{ cpuNome }}</div>
@@ -189,7 +203,11 @@
     emTelaCheia.value ? 'Sair da tela cheia' : 'Tela cheia'
   );
 
-  const SELETOR_BOTAO_TELA_CHEIA = '.painel-esportivo-tela-cheia';
+  const atualizarPagina = (): void => {
+    window.location.reload();
+  };
+
+  const SELETOR_ACOES_PAINEL = '.painel-esportivo-acoes';
   let desmontado = false;
   let tentandoEntrarTelaCheia = false;
 
@@ -198,12 +216,12 @@
     document.removeEventListener('click', entrarNoPrimeiroToque);
   };
 
-  const clicarNoBotaoTelaCheia = (evento: Event): boolean =>
+  const clicarNasAcoes = (evento: Event): boolean =>
     evento.target instanceof Element &&
-    Boolean(evento.target.closest(SELETOR_BOTAO_TELA_CHEIA));
+    Boolean(evento.target.closest(SELETOR_ACOES_PAINEL));
 
   const entrarNoPrimeiroToque = async (evento: Event): Promise<void> => {
-    if (clicarNoBotaoTelaCheia(evento) || emTelaCheia.value) {
+    if (clicarNasAcoes(evento) || emTelaCheia.value) {
       removerListenersPrimeiroToque();
       return;
     }
@@ -587,11 +605,16 @@
       );
   }
 
-  .painel-esportivo-tela-cheia {
+  .painel-esportivo-acoes {
     position: absolute;
     bottom: 4px;
     right: 4px;
     z-index: 4;
+    display: flex;
+    align-items: center;
+  }
+
+  .painel-esportivo-acao {
     color: #747c7e;
   }
 
