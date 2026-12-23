@@ -34,7 +34,7 @@ Regras do ciclo:
 - Rota `/monitoramento` → `MonitoramentoView.vue` (dispositivos móveis acessando `/` são redirecionados automaticamente para `/monitoramento` no `router/index.ts`, e `App.vue` oculta a barra superior nesta rota).
 - WebSocket: `ws://localhost:2024/api/monitoramento/ws` em dev; `ws://{location.host}/api/monitoramento/ws` em prod, com reconexão exponencial (2s → 30s).
 - `useTelaCheia.ts` gerencia Fullscreen API (`entrarTelaCheia`, `sairTelaCheia`, `alternarTelaCheia`, sincronizando estado inicial no `onMounted`); `ehDispositivoMovel()` detecta mobile via `userAgentData.mobile` ou User-Agent (`||` para cobrir tablets Android).
-- Em dispositivos móveis, `LayoutPainelEsportivo.vue` tenta `entrarTelaCheia()` ao montar e, se o navegador bloquear ou não ativar sem gesto do usuário, faz fallback para o primeiro `touchend`/`click` (ignorando cliques diretos no próprio botão de tela cheia e removendo os listeners após entrar).
+- Em dispositivos móveis, `LayoutPainelEsportivo.vue` tenta `entrarTelaCheia()` ao montar e, se o navegador bloquear ou não ativar sem gesto do usuário, faz fallback para o primeiro `touchend`/`click` (ignorando cliques nos botões de ação do painel e removendo os listeners após entrar). Também exibe botão `mdi-refresh` à esquerda do botão de tela cheia para recarregar a página.
 
 ## 2. Registro de Uso de Recursos e Relatórios (`/api/uso`)
 
