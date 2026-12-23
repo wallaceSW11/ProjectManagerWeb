@@ -27,7 +27,8 @@ Campos do formulário (`IClone`):
 2. No blur, extrai as iniciais (`FATWEB`) e consulta `GET /api/repositorios/codigos-tarefa/{iniciais}`.
 3. Se encontrado, preenche automaticamente repositório (ajustando `diretorioRaiz` com `pastaCentralizadora`), branch (`codigoTarefa.branchPrincipal` ou `repositorio.branchBase`), checkboxes (`criarBranchRemoto`, `clonarAgregados`, `historicoCompleto`) e tipo (se `habilitarTipos` for `false`, seta `'nenhum'`).
 4. O usuário pode ajustar qualquer campo manualmente.
-5. Se `criarBranchRemoto` for `false`, valida se a branch existe no remote via `GET /api/clones/verificar-branch`.
+5. Ao processar o código da tarefa, se a branch não for base, consulta `GET /api/clones/verificar-branch`: se não existir no remote (e não houver erro de conexão/SSH), marca automaticamente `criarBranchRemoto = true` com hint informativo.
+6. Se o usuário desmarcar manualmente `criarBranchRemoto`, reconsulta `GET /api/clones/verificar-branch`; se ainda não existir, exibe erro e bloqueia o botão **Clonar**. Ao clicar em **Clonar**, revalida caso `criarBranchRemoto` esteja `false`.
 
 ### Foco automático
 
@@ -58,12 +59,14 @@ Body do `POST /api/clones`:
 1. Monta `diretorioCompleto = Path.Combine(DiretorioRaiz, $"{Codigo}_{Descricao.Replace(" ", "_")}")` e cria a árvore de diretórios se não existir.
 2. Busca o repositório principal em `RepositorioJsonService`.
 3. Se `!EhBranchBase(clone.Branch)`:
-   - Valida existência da branch no remote via `VerificarBranchExisteAsync` (`git ls-remote --heads`), usando `CaminhoChaveSSH` se configurado. Lança exceção se não existir.
-   - Detecta a branch principal do remote via `DetectarBranchPrincipalAsync` (`git ls-remote --symref "{url}" HEAD`), com fallback para `gitPrincipal.BranchBase` caso venha vazio.
+   - Valida a segurança do nome (`EhRefGitSegura` com `\A...\z` e bloqueio de `/`, `//`, `..`, `-` inicial e `.lock`) incondicionalmente para branches não-base, normalizando `clone.Branch` com `Trim()`.
+   - Verifica existência da branch no remote via `VerificarBranchExisteAsync` (`git ls-remote --heads`), usando `CaminhoChaveSSH` se configurado. Se não existir e `CriarBranchRemoto = false`, lança exceção.
+   - Detecta a branch principal do remote via `ResolverBranchPrincipalAsync` (`git ls-remote --symref "{url}" HEAD`), com fallback para `gitPrincipal.BranchBase` caso venha vazio (ambos validados por `EhRefGitSegura`). Se a branch não existir e `branchPrincipal` também estiver vazio, lança exceção.
 4. Injeta `GH_TOKEN` (`GitHubToken`) e `GIT_SSH_COMMAND` (`CaminhoChaveSSH`) quando configurados no repositório.
 5. Monta o script em `MontarScript()` combinando `BranchBase` e `BranchesAdicionais` via `ObterBranchesExtras()` e executa via `ShellExecute.ExecutarComando()`.
 6. Se `BaixarAgregados = true`, itera sequencialmente cada `Guid` em `gitPrincipal.Agregados`:
    - Se a branch não-base existir no agregado, clona a branch principal (ou `agregado.BranchBase` em fallback) e faz fetch/checkout da branch não-base, aplicando também `ObterBranchesExtras(agregado.BranchBase, agregado.BranchesAdicionais)`.
+   - Se não existir e `CriarBranchRemoto = true`, clona a branch principal do agregado (pulando o agregado caso não seja possível detectá-la) e cria a nova branch local com o nome informado (com prefixo `Tipo/` quando `Tipo != "nenhum"` e ainda não prefixado).
    - Caso contrário, clona a branch principal do agregado com `CriarBranchRemoto = false`.
 7. Após `Clonar()`, o `CloneController` chama `PastaService.Cadastrar()` para registrar a pasta em `pastas.json`.
 
@@ -75,10 +78,10 @@ internal static bool EhBranchBase(string branch) =>
 ```
 
 - **Branch base (`EhBranchBase == true`)**: clona diretamente `--branch {clone.Branch}`.
-- **Branch não-base (`branchPrincipal` detectada)**: clona `--branch {branchPrincipal}`, depois executa `git fetch origin {clone.Branch}; git checkout -b {clone.Branch} FETCH_HEAD;` (mantendo a branch principal disponível localmente para merge/rebase).
+- **Branch não-base (`branchPrincipal` detectada)**: clona `--branch {branchPrincipal}`. Se `branchOrigemExisteNoRemoto == true`, executa `git fetch origin {clone.Branch}; git checkout -b {clone.Branch} FETCH_HEAD;` (mantendo a branch principal disponível localmente para merge/rebase). Se `branchOrigemExisteNoRemoto == false` e `CriarBranchRemoto == true`, pula o fetch da branch inexistente e a utiliza como base do nome da nova branch local.
 - **Clone rápido (`HistoricoCompleto == false`)**: adiciona `--filter=blob:none --single-branch`.
-- **Criar branch de trabalho (`CriarBranchRemoto == true`)**: `git checkout -b {Codigo}` (quando `Tipo == "nenhum"`) ou `git checkout -b {Tipo}/{Codigo}`.
-- **Branches extras (`BranchBase` + `BranchesAdicionais`)**: unificadas via `ObterBranchesExtras` (validando refs seguras) para cada branch distinta da clonada e da principal; quando `HistoricoCompleto == false`, executa `git fetch origin refs/heads/{extra}:refs/remotes/origin/{extra}` e, em todos os modos, executa `git branch {extra} origin/{extra}` para deixá-las disponíveis localmente no `git branch`.
+- **Criar branch de trabalho (`CriarBranchRemoto == true`)**: valida `Tipo` contra a allowlist (`nenhum`, `feature`, `bugfix`, `hotfix`) e o nome final contra `EhRefGitSegura`; gera `git checkout -b {nomeBase}` (quando `Tipo == "nenhum"` ou `nomeBase` já começa com `{Tipo}/`) ou `git checkout -b {Tipo}/{nomeBase}`, onde `nomeBase` é `clone.Branch` quando não-base e inexistente no remote, ou `clone.Codigo` nos demais casos. A branch é criada apenas localmente para posterior publicação no remote pelo usuário.
+- **Branches extras (`BranchBase` + `BranchesAdicionais`)**: unificadas via `ObterBranchesExtras` (validando refs seguras) para cada branch distinta da clonada e da principal; quando `HistoricoCompleto == false`, executa `git remote set-branches --add origin {extra}` (para registrar o refspec no `remote.origin.fetch` do `--single-branch`) e `git fetch origin refs/heads/{extra}:refs/remotes/origin/{extra}`; em todos os modos, executa `git branch --track {extra} origin/{extra}` para criar a branch local já rastreando `origin/{extra}` (visível no VS Code em `Pull from...` e atualizada em futuros fetches).
 - **Pós-clone (`ComandoAposClone`)**: se configurado no repositório, concatena ao final do script.
 
 ## Arquivos envolvidos
