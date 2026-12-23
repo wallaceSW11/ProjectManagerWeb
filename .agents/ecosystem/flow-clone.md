@@ -56,14 +56,14 @@ Body do `POST /api/clones`:
 
 ### Lógica do `CloneService.Clonar()`
 
-1. Monta `diretorioCompleto = Path.Combine(DiretorioRaiz, $"{Codigo}_{Descricao.Replace(" ", "_")}")` e cria a árvore de diretórios se não existir.
-2. Busca o repositório principal em `RepositorioJsonService`.
+1. Monta `diretorioCompleto` via `MontarDiretorioClone(DiretorioRaiz, Codigo, Descricao)` (rejeitando separadores de caminho e path traversal `..`) e cria a árvore de diretórios se não existir.
+2. Busca o repositório principal em `RepositorioJsonService` e valida `Url` (`EhUrlGitSegura`) e `CaminhoChaveSSH` (`EhCaminhoChaveSSHSeguro`).
 3. Se `!EhBranchBase(clone.Branch)`:
    - Valida a segurança do nome (`EhRefGitSegura` com `\A...\z` e bloqueio de `/`, `//`, `..`, `-` inicial e `.lock`) incondicionalmente para branches não-base, normalizando `clone.Branch` com `Trim()`.
-   - Verifica existência da branch no remote via `VerificarBranchExisteAsync` (`git ls-remote --heads`), usando `CaminhoChaveSSH` se configurado. Se não existir e `CriarBranchRemoto = false`, lança exceção.
-   - Detecta a branch principal do remote via `ResolverBranchPrincipalAsync` (`git ls-remote --symref "{url}" HEAD`), com fallback para `gitPrincipal.BranchBase` caso venha vazio (ambos validados por `EhRefGitSegura`). Se a branch não existir e `branchPrincipal` também estiver vazio, lança exceção.
-4. Injeta `GH_TOKEN` (`GitHubToken`) e `GIT_SSH_COMMAND` (`CaminhoChaveSSH`) quando configurados no repositório.
-5. Monta o script em `MontarScript()` combinando `BranchBase` e `BranchesAdicionais` via `ObterBranchesExtras()` e executa via `ShellExecute.ExecutarComando()`.
+   - Verifica existência da branch no remote via `VerificarBranchExisteAsync` (`git ls-remote --heads -- <url> <branch>`, executado via `ProcessStartInfo.ArgumentList` em `GitCommandRunner`), usando `CaminhoChaveSSH` se configurado. Se não existir e `CriarBranchRemoto = false`, lança exceção.
+   - Detecta a branch principal do remote via `ResolverBranchPrincipalAsync` (`git ls-remote --symref -- <url> HEAD`), com fallback para `gitPrincipal.BranchBase` caso venha vazio (ambos validados por `EhRefGitSegura`). Se a branch não existir e `branchPrincipal` também estiver vazio, lança exceção.
+4. Injeta `GIT_SSH_COMMAND` (escapado) quando `CaminhoChaveSSH` está configurado; `GH_TOKEN` é injetado uma única vez por `ShellExecute.ExecutarComando` com aspas simples escapadas.
+5. Monta o script em `MontarScript()` (escapando diretório, URL e nome do repo com `ShellExecute.EscaparValorShell` e `--` antes da URL) combinando `BranchBase` e `BranchesAdicionais` via `ObterBranchesExtras()` e executa via `ShellExecute.ExecutarComando()`.
 6. Se `BaixarAgregados = true`, itera sequencialmente cada `Guid` em `gitPrincipal.Agregados`:
    - Se a branch não-base existir no agregado, clona a branch principal (ou `agregado.BranchBase` em fallback) e faz fetch/checkout da branch não-base, aplicando também `ObterBranchesExtras(agregado.BranchBase, agregado.BranchesAdicionais)`.
    - Se não existir e `CriarBranchRemoto = true`, clona a branch principal do agregado (pulando o agregado caso não seja possível detectá-la) e cria a nova branch local com o nome informado (com prefixo `Tipo/` quando `Tipo != "nenhum"` e ainda não prefixado).
