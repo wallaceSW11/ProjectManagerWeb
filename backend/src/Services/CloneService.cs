@@ -63,10 +63,18 @@ public class CloneService
             return false;
 
         var branchPrincipal = string.Empty;
-        if (!EhBranchBase(clone.Branch))
+        var branchOrigemExisteNoRemoto = true;
+        var branchLimpa = clone.Branch.Trim();
+        var cloneNormalizado = clone with { Branch = branchLimpa };
+        if (!EhBranchBase(branchLimpa))
         {
-            var (existe, erro) = await VerificarBranchExisteAsync(gitPrincipal.Url!, clone.Branch, gitPrincipal.CaminhoChaveSSH);
-            if (!existe)
+            if (!EhRefGitSegura(branchLimpa))
+                throw new Exception($"Nome de branch inválido: '{clone.Branch}'.");
+
+            var (existe, erro) = await VerificarBranchExisteAsync(gitPrincipal.Url!, branchLimpa, gitPrincipal.CaminhoChaveSSH);
+            branchOrigemExisteNoRemoto = existe;
+
+            if (!existe && !clone.CriarBranchRemoto)
             {
                 var mensagem = erro is not null
                     ? $"Branch '{clone.Branch}' não encontrada no remote. {erro}"
@@ -74,9 +82,9 @@ public class CloneService
                 throw new Exception(mensagem);
             }
 
-            branchPrincipal = await DetectarBranchPrincipalAsync(gitPrincipal.Url!, gitPrincipal.CaminhoChaveSSH);
-            if (string.IsNullOrWhiteSpace(branchPrincipal) && !string.IsNullOrWhiteSpace(gitPrincipal.BranchBase))
-                branchPrincipal = gitPrincipal.BranchBase.Trim();
+            branchPrincipal = await ResolverBranchPrincipalAsync(gitPrincipal);
+            if (!existe && string.IsNullOrWhiteSpace(branchPrincipal))
+                throw new Exception($"Não foi possível detectar a branch principal do repositório para criar a branch '{clone.Branch}'.");
         }
 
         var tokenExport = string.IsNullOrEmpty(gitPrincipal.GitHubToken)
@@ -88,7 +96,7 @@ public class CloneService
             : $"export GIT_SSH_COMMAND=\"ssh -i {gitPrincipal.CaminhoChaveSSH}\"; ";
 
         var extrasPrincipal = ObterBranchesExtras(gitPrincipal.BranchBase, gitPrincipal.BranchesAdicionais);
-        var scriptPrincipal = tokenExport + sshExport + MontarScript(diretorioCompleto, gitPrincipal.Url!, gitPrincipal.Nome, clone, branchPrincipal, extrasPrincipal, gitPrincipal.ComandoAposClone);
+        var scriptPrincipal = tokenExport + sshExport + MontarScript(diretorioCompleto, gitPrincipal.Url!, gitPrincipal.Nome, cloneNormalizado, branchPrincipal, extrasPrincipal, gitPrincipal.ComandoAposClone, branchOrigemExisteNoRemoto);
         ShellExecute.ExecutarComando(scriptPrincipal, githubToken: gitPrincipal.GitHubToken);
 
         if (clone.BaixarAgregados && gitPrincipal.Agregados is not null)
@@ -107,29 +115,28 @@ public class CloneService
                     : $"export GIT_SSH_COMMAND=\"ssh -i {agregado.CaminhoChaveSSH}\"; ";
 
                 var branchPrincipalAgregado = string.Empty;
-                var branchNaoBaseAgregado = string.Empty;
-                var branchBaseAgregado = string.Empty;
+                var branchOrigemExisteNoAgregado = true;
+                var cloneAgregado = cloneNormalizado;
 
-                if (!EhBranchBase(clone.Branch))
+                if (!EhBranchBase(branchLimpa))
                 {
-                    var (existeNoAgregado, _) = await VerificarBranchExisteAsync(agregado.Url!, clone.Branch, agregado.CaminhoChaveSSH);
-                    var principalAgregado = await DetectarBranchPrincipalAsync(agregado.Url!, agregado.CaminhoChaveSSH);
-                    if (string.IsNullOrWhiteSpace(principalAgregado) && !string.IsNullOrWhiteSpace(agregado.BranchBase))
-                        principalAgregado = agregado.BranchBase.Trim();
+                    var (existeNoAgregado, _) = await VerificarBranchExisteAsync(agregado.Url!, branchLimpa, agregado.CaminhoChaveSSH);
+                    var principalAgregado = await ResolverBranchPrincipalAsync(agregado);
 
-                    branchPrincipalAgregado = existeNoAgregado ? principalAgregado : string.Empty;
-                    branchNaoBaseAgregado = existeNoAgregado ? clone.Branch : string.Empty;
-                    branchBaseAgregado = existeNoAgregado ? string.Empty : principalAgregado;
+                    if (!existeNoAgregado && string.IsNullOrWhiteSpace(principalAgregado))
+                        continue;
+
+                    branchPrincipalAgregado = existeNoAgregado || clone.CriarBranchRemoto
+                        ? principalAgregado
+                        : string.Empty;
+                    branchOrigemExisteNoAgregado = existeNoAgregado;
+
+                    if (!existeNoAgregado && !clone.CriarBranchRemoto)
+                        cloneAgregado = cloneNormalizado with { Branch = principalAgregado, CriarBranchRemoto = false };
                 }
 
-                var cloneAgregado = !string.IsNullOrEmpty(branchNaoBaseAgregado)
-                    ? clone with { Branch = branchNaoBaseAgregado }
-                    : !string.IsNullOrEmpty(branchBaseAgregado)
-                        ? clone with { Branch = branchBaseAgregado, CriarBranchRemoto = false }
-                        : clone;
-
                 var extrasAgregado = ObterBranchesExtras(agregado.BranchBase, agregado.BranchesAdicionais);
-                var scriptAgregado = tokenExportAgregado + sshExportAgregado + MontarScript(diretorioCompleto, agregado.Url!, agregado.Nome, cloneAgregado, branchPrincipalAgregado, extrasAgregado, agregado.ComandoAposClone);
+                var scriptAgregado = tokenExportAgregado + sshExportAgregado + MontarScript(diretorioCompleto, agregado.Url!, agregado.Nome, cloneAgregado, branchPrincipalAgregado, extrasAgregado, agregado.ComandoAposClone, branchOrigemExisteNoAgregado);
                 ShellExecute.ExecutarComando(scriptAgregado, githubToken: agregado.GitHubToken);
             }
         }
@@ -137,10 +144,28 @@ public class CloneService
         return true;
     }
 
-    internal static string MontarScript(string diretorioCompleto, string url, string nomeRepo, CloneRequestDTO clone, string branchPrincipal = "", List<string>? branchesAdicionais = null, string? comandoAposClone = null)
+    private static readonly HashSet<string> TiposBranchPermitidos = new(StringComparer.OrdinalIgnoreCase)
     {
+        "nenhum",
+        "feature",
+        "bugfix",
+        "hotfix"
+    };
+
+    private async Task<string> ResolverBranchPrincipalAsync(RepositorioRequestDTO repo)
+    {
+        var branchPrincipal = await DetectarBranchPrincipalAsync(repo.Url!, repo.CaminhoChaveSSH);
+        var candidata = string.IsNullOrWhiteSpace(branchPrincipal)
+            ? repo.BranchBase?.Trim() ?? string.Empty
+            : branchPrincipal.Trim();
+        return EhRefGitSegura(candidata) ? candidata : string.Empty;
+    }
+
+    internal static string MontarScript(string diretorioCompleto, string url, string nomeRepo, CloneRequestDTO clone, string branchPrincipal = "", List<string>? branchesAdicionais = null, string? comandoAposClone = null, bool branchOrigemExisteNoRemoto = true)
+    {
+        var branchLimpa = clone.Branch.Trim();
         var ehNaoBase = !string.IsNullOrEmpty(branchPrincipal);
-        var branchParaClone = ehNaoBase ? branchPrincipal : clone.Branch;
+        var branchParaClone = ehNaoBase ? branchPrincipal : branchLimpa;
         var filter = clone.HistoricoCompleto ? string.Empty : "--filter=blob:none --single-branch ";
 
         StringBuilder script = new();
@@ -150,26 +175,42 @@ public class CloneService
             .Append($"git clone {filter}--branch {branchParaClone} \"{url}\"; ")
             .Append($"cd \"{nomeRepo}\"; ");
 
-        if (ehNaoBase && !string.IsNullOrEmpty(clone.Branch))
+        if (ehNaoBase && branchOrigemExisteNoRemoto && !string.IsNullOrEmpty(branchLimpa))
         {
-            script.Append($"git fetch origin {clone.Branch}; ");
-            script.Append($"git checkout -b {clone.Branch} FETCH_HEAD; ");
+            script.Append($"git fetch origin {branchLimpa}; ");
+            script.Append($"git checkout -b {branchLimpa} FETCH_HEAD; ");
         }
 
         if (clone.CriarBranchRemoto)
         {
-            var nomeBranchRemoto = clone.Tipo == "nenhum" ? clone.Codigo : $"{clone.Tipo}/{clone.Codigo}";
-            script.Append($"git checkout -b {nomeBranchRemoto};");
+            var tipoNormalizado = clone.Tipo.Trim().ToLowerInvariant();
+            if (!TiposBranchPermitidos.Contains(tipoNormalizado))
+                throw new ArgumentException($"Tipo de branch inválido: '{clone.Tipo}'.");
+
+            var usarBranchInformada = ehNaoBase && !branchOrigemExisteNoRemoto && !string.IsNullOrWhiteSpace(branchLimpa);
+            var nomeBase = usarBranchInformada ? branchLimpa : clone.Codigo.Trim();
+            if (!EhRefGitSegura(nomeBase))
+                throw new ArgumentException($"Nome de branch inválido: '{nomeBase}'.");
+
+            var nomeBranchRemoto = tipoNormalizado == "nenhum" || nomeBase.StartsWith($"{tipoNormalizado}/", StringComparison.OrdinalIgnoreCase)
+                ? nomeBase
+                : $"{tipoNormalizado}/{nomeBase}";
+
+            script.Append($"git checkout -b {nomeBranchRemoto}; ");
         }
 
         if (branchesAdicionais is not null)
             foreach (var extra in branchesAdicionais
-                .Where(b => !string.IsNullOrWhiteSpace(b) && EhRefGitSegura(b.Trim()) && b != clone.Branch && b != branchParaClone)
+                .Select(b => b?.Trim() ?? string.Empty)
+                .Where(b => !string.IsNullOrWhiteSpace(b) && EhRefGitSegura(b) && b != branchLimpa && b != branchParaClone)
                 .Distinct())
             {
                 if (!clone.HistoricoCompleto)
+                {
+                    script.Append($"git remote set-branches --add origin {extra}; ");
                     script.Append($"git fetch origin refs/heads/{extra}:refs/remotes/origin/{extra}; ");
-                script.Append($"git branch {extra} origin/{extra}; ");
+                }
+                script.Append($"git branch --track {extra} origin/{extra}; ");
             }
 
         if (!string.IsNullOrWhiteSpace(comandoAposClone))
@@ -190,9 +231,14 @@ public class CloneService
     }
 
     internal static bool EhRefGitSegura(string branch) =>
-        !branch.StartsWith('-')
+        !string.IsNullOrWhiteSpace(branch)
+        && !branch.StartsWith('-')
+        && !branch.StartsWith('/')
+        && !branch.EndsWith('/')
         && !branch.Contains("..")
-        && Regex.IsMatch(branch, @"^[A-Za-z0-9._/\-]+$");
+        && !branch.Contains("//")
+        && !branch.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)
+        && Regex.IsMatch(branch, @"\A[A-Za-z0-9._/\-]+\z");
 
     internal static bool EhBranchBase(string branch) =>
         branch is "develop" or "dev" or "main" or "master";

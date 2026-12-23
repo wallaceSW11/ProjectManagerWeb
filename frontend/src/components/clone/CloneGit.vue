@@ -55,7 +55,7 @@
             :hint="hintBranch"
             :error="branchInvalida"
             persistent-hint
-            @blur="validarBranch"
+            @blur="validarBranch()"
           />
 
           <v-checkbox
@@ -68,13 +68,14 @@
             label="Clonar agregados"
             hide-details
             v-model="clone.baixarAgregados"
-            :disabled="!clone.repositorio.agregados?.length"
+            :disabled="semAgregados"
           />
 
           <v-checkbox
             label="Criar branch remoto"
             hide-details
             v-model="clone.criarBranchRemoto"
+            @update:model-value="aoAlterarCriarBranchRemoto"
           />
 
           <v-checkbox
@@ -116,7 +117,7 @@
         <v-btn
           color="primary"
           variant="outlined"
-          :disabled="branchInvalida"
+          :disabled="bloqueadoParaClonar"
           @click="clonar"
         >
           <v-icon>mdi-download</v-icon>
@@ -164,6 +165,10 @@
   const obrigatorio = [(v: string) => !!v || 'Obrigatório'];
 
   const repositorioSelecionado = computed(() => !!clone.repositorio?.url);
+  const semAgregados = computed(() => !clone.repositorio.agregados?.length);
+  const bloqueadoParaClonar = computed(
+    () => branchInvalida.value || validandoBranch.value
+  );
 
   watch(codigoTarefaInput, valor => {
     clone.codigo = valor;
@@ -314,7 +319,7 @@
 
       if (!codigoTarefa.habilitarTipos) clone.tipo = 'nenhum';
 
-      if (!clone.criarBranchRemoto) await validarBranch();
+      await validarBranch(true);
     } catch {
       notificar('erro', 'Erro ao buscar código da tarefa');
     }
@@ -323,18 +328,30 @@
   const ehBranchBase = (branch: string): boolean =>
     BRANCHES_BASE.includes(branch.toLowerCase());
 
-  const validarBranch = async (): Promise<void> => {
-    if (clone.criarBranchRemoto) {
+  const aoAlterarCriarBranchRemoto = (valor: boolean | null): void => {
+    if (valor) {
       branchInvalida.value = false;
       hintBranch.value = '';
       return;
     }
 
-    if (!clone.branch || !repositorioSelecionado.value) return;
+    void validarBranch();
+  };
+
+  const validarBranch = async (
+    marcarCriarSeAusente = false
+  ): Promise<boolean> => {
+    if (!marcarCriarSeAusente && clone.criarBranchRemoto) {
+      branchInvalida.value = false;
+      hintBranch.value = '';
+      return true;
+    }
+
+    if (!clone.branch || !repositorioSelecionado.value) return true;
     if (ehBranchBase(clone.branch)) {
       branchInvalida.value = false;
       hintBranch.value = '';
-      return;
+      return true;
     }
 
     validandoBranch.value = true;
@@ -346,13 +363,36 @@
         clone.branch,
         caminhoChaveSSH
       );
-      branchInvalida.value = !existe;
-      if (existe) hintBranch.value = '';
-      else if (erro) hintBranch.value = `Branch não encontrada: ${erro}`;
-      else hintBranch.value = 'Branch não encontrada no remote';
+
+      if (existe) {
+        branchInvalida.value = false;
+        hintBranch.value = '';
+        return true;
+      }
+
+      if (marcarCriarSeAusente && !erro) {
+        clone.criarBranchRemoto = true;
+        branchInvalida.value = false;
+        hintBranch.value =
+          'Branch não encontrada no remoto — marcada para criação local';
+        return true;
+      }
+
+      if (clone.criarBranchRemoto) {
+        branchInvalida.value = false;
+        hintBranch.value = '';
+        return true;
+      }
+
+      branchInvalida.value = true;
+      hintBranch.value = erro
+        ? `Branch não encontrada: ${erro}`
+        : 'Branch não encontrada no remote';
+      return false;
     } catch {
       branchInvalida.value = false;
       hintBranch.value = '';
+      return true;
     } finally {
       validandoBranch.value = false;
     }
@@ -364,7 +404,9 @@
   };
 
   const clonar = async (): Promise<void> => {
+    if (bloqueadoParaClonar.value) return;
     if (!(await formularioValido())) return;
+    if (!(await validarBranch())) return;
 
     const payload = {
       ...clone,
