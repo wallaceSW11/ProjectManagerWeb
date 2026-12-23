@@ -10,7 +10,7 @@ export function ehDispositivoMovel(): boolean {
   const navegador = navigator as NavegadorComUserAgentData;
 
   return (
-    navegador.userAgentData?.mobile ??
+    navegador.userAgentData?.mobile ||
     IDENTIFICADOR_MOVEL.test(navegador.userAgent)
   );
 }

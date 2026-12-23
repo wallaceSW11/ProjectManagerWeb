@@ -170,7 +170,8 @@
   const DISCO_LIVRE_VERMELHO = 10;
 
   const monitoramentoStore = useMonitoramentoStore();
-  const { emTelaCheia, suportaTelaCheia, alternarTelaCheia } = useTelaCheia();
+  const { emTelaCheia, suportaTelaCheia, entrarTelaCheia, alternarTelaCheia } =
+    useTelaCheia();
 
   const modalProcessosAberto = ref(false);
   const modalProcessosTipo = ref<TipoTopProcessos>('cpu');
@@ -188,8 +189,43 @@
     emTelaCheia.value ? 'Sair da tela cheia' : 'Tela cheia'
   );
 
-  const entrarNoPrimeiroToque = (): void => {
-    void alternarTelaCheia();
+  const SELETOR_BOTAO_TELA_CHEIA = '.painel-esportivo-tela-cheia';
+  let desmontado = false;
+  let tentandoEntrarTelaCheia = false;
+
+  const removerListenersPrimeiroToque = (): void => {
+    document.removeEventListener('touchend', entrarNoPrimeiroToque);
+    document.removeEventListener('click', entrarNoPrimeiroToque);
+  };
+
+  const clicarNoBotaoTelaCheia = (evento: Event): boolean =>
+    evento.target instanceof Element &&
+    Boolean(evento.target.closest(SELETOR_BOTAO_TELA_CHEIA));
+
+  const entrarNoPrimeiroToque = async (evento: Event): Promise<void> => {
+    if (clicarNoBotaoTelaCheia(evento) || emTelaCheia.value) {
+      removerListenersPrimeiroToque();
+      return;
+    }
+
+    if (tentandoEntrarTelaCheia) return;
+
+    tentandoEntrarTelaCheia = true;
+    try {
+      await entrarTelaCheia();
+      if (emTelaCheia.value) removerListenersPrimeiroToque();
+    } catch {
+      return;
+    } finally {
+      tentandoEntrarTelaCheia = false;
+    }
+  };
+
+  const registrarListenersPrimeiroToque = (): void => {
+    if (desmontado) return;
+
+    document.addEventListener('touchend', entrarNoPrimeiroToque);
+    document.addEventListener('click', entrarNoPrimeiroToque);
   };
 
   const entrarTelaCheiaNoMovel = async (): Promise<void> => {
@@ -197,12 +233,13 @@
       return;
 
     try {
-      await alternarTelaCheia();
+      await entrarTelaCheia();
     } catch {
-      document.addEventListener('pointerdown', entrarNoPrimeiroToque, {
-        once: true
-      });
+      registrarListenersPrimeiroToque();
+      return;
     }
+
+    if (!emTelaCheia.value) registrarListenersPrimeiroToque();
   };
 
   const conclusoesAnimacao = ref(0);
@@ -507,7 +544,8 @@
   });
 
   onBeforeUnmount(() => {
-    document.removeEventListener('pointerdown', entrarNoPrimeiroToque);
+    desmontado = true;
+    removerListenersPrimeiroToque();
   });
 </script>
 
