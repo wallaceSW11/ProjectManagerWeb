@@ -82,8 +82,13 @@
 
   const obterBranchsLocalStorage = () => {
     const branchsLocalStorage = localStorage.getItem(CHAVE_BRANCHS);
-    if (branchsLocalStorage) {
-      branchs.value = JSON.parse(branchsLocalStorage);
+    if (!branchsLocalStorage) return;
+
+    try {
+      const parsed = JSON.parse(branchsLocalStorage);
+      branchs.value = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      branchs.value = [];
     }
   };
 

@@ -19,30 +19,51 @@ interface DocumentoComWebkit {
 interface UseTelaCheiaReturn {
   emTelaCheia: Ref<boolean>;
   suportaTelaCheia: ComputedRef<boolean>;
+  entrarTelaCheia: () => Promise<void>;
+  sairTelaCheia: () => Promise<void>;
   alternarTelaCheia: () => Promise<void>;
 }
+
+const estaEmTelaCheia = (): boolean => {
+  const documento = document as DocumentoComWebkit;
+  return Boolean(
+    document.fullscreenElement || documento.webkitFullscreenElement
+  );
+};
 
 export function useTelaCheia(): UseTelaCheiaReturn {
   const emTelaCheia = ref(false);
 
   const atualizarEstado = (): void => {
-    const documento = document as DocumentoComWebkit;
-    emTelaCheia.value = Boolean(
-      document.fullscreenElement || documento.webkitFullscreenElement
-    );
+    emTelaCheia.value = estaEmTelaCheia();
   };
 
-  const alternarTelaCheia = async (): Promise<void> => {
+  const entrarTelaCheia = async (): Promise<void> => {
+    if (estaEmTelaCheia()) return;
+
     const raiz = document.documentElement as HTMLElement & ElementoComWebkit;
-    const documento = document as DocumentoComWebkit;
     const entrar =
       raiz.requestFullscreen?.bind(raiz) ??
       raiz.webkitRequestFullscreen?.bind(raiz);
+
+    await entrar?.();
+    atualizarEstado();
+  };
+
+  const sairTelaCheia = async (): Promise<void> => {
+    if (!estaEmTelaCheia()) return;
+
+    const documento = document as DocumentoComWebkit;
     const sair =
       document.exitFullscreen?.bind(document) ??
       documento.webkitExitFullscreen?.bind(documento);
 
-    await (emTelaCheia.value ? sair : entrar)?.();
+    await sair?.();
+    atualizarEstado();
+  };
+
+  const alternarTelaCheia = async (): Promise<void> => {
+    await (estaEmTelaCheia() ? sairTelaCheia() : entrarTelaCheia());
   };
 
   const suportaTelaCheia = computed(() => {
@@ -51,6 +72,7 @@ export function useTelaCheia(): UseTelaCheiaReturn {
   });
 
   onMounted(() => {
+    atualizarEstado();
     document.addEventListener('fullscreenchange', atualizarEstado);
     document.addEventListener('webkitfullscreenchange', atualizarEstado);
   });
@@ -60,5 +82,11 @@ export function useTelaCheia(): UseTelaCheiaReturn {
     document.removeEventListener('webkitfullscreenchange', atualizarEstado);
   });
 
-  return { emTelaCheia, suportaTelaCheia, alternarTelaCheia };
+  return {
+    emTelaCheia,
+    suportaTelaCheia,
+    entrarTelaCheia,
+    sairTelaCheia,
+    alternarTelaCheia
+  };
 }

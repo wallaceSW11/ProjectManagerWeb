@@ -16,13 +16,15 @@ public class CloneServiceTests
 
     public class VerificarBranchExisteAsync : CloneServiceTests
     {
+        private const string UrlValida = "https://github.com/org/repo.git";
+
         [Fact]
         public async Task Deve_retornar_false_com_mensagem_do_git_quando_git_falha()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, "fatal: not found", 128));
 
-            var (existe, erro) = await _sut.VerificarBranchExisteAsync("url", "branch");
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "branch");
 
             existe.Should().BeFalse();
             erro.Should().Be("fatal: not found");
@@ -31,10 +33,10 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_false_com_mensagem_padrao_quando_git_falha_sem_mensagem()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, string.Empty, 1));
 
-            var (existe, erro) = await _sut.VerificarBranchExisteAsync("url", "branch");
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "branch");
 
             existe.Should().BeFalse();
             erro.Should().Be("Falha ao consultar repositório remoto");
@@ -43,10 +45,10 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_false_sem_mensagem_quando_branch_nao_existe()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, string.Empty, 0));
 
-            var (existe, erro) = await _sut.VerificarBranchExisteAsync("url", "branch");
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "branch");
 
             existe.Should().BeFalse();
             erro.Should().BeNull();
@@ -55,25 +57,60 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_true_quando_branch_existe()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado("abc123\thead", string.Empty, 0));
 
-            var (existe, erro) = await _sut.VerificarBranchExisteAsync("url", "branch");
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "branch");
 
             existe.Should().BeTrue();
             erro.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("ext::sh -c id")]
+        [InlineData("-flag")]
+        [InlineData("url")]
+        public async Task Deve_rejeitar_url_invalida_sem_executar_git(string urlInvalida)
+        {
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(urlInvalida, "main");
+
+            existe.Should().BeFalse();
+            erro.Should().Be("URL de repositório inválida");
+            await _gitRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        }
+
+        [Fact]
+        public async Task Deve_rejeitar_branch_invalida_sem_executar_git()
+        {
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "feat;id");
+
+            existe.Should().BeFalse();
+            erro.Should().Be("Nome de branch inválido");
+            await _gitRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        }
+
+        [Fact]
+        public async Task Deve_rejeitar_chave_ssh_invalida_sem_executar_git()
+        {
+            var (existe, erro) = await _sut.VerificarBranchExisteAsync(UrlValida, "main", "id;whoami");
+
+            existe.Should().BeFalse();
+            erro.Should().Be("Caminho de chave SSH inválido");
+            await _gitRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
         }
     }
 
     public class DetectarBranchPrincipalAsync : CloneServiceTests
     {
+        private const string UrlValida = "https://github.com/org/repo.git";
+
         [Fact]
         public async Task Deve_retornar_vazio_quando_git_falha_ao_consultar()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, string.Empty, 1));
 
-            var resultado = await _sut.DetectarBranchPrincipalAsync("url");
+            var resultado = await _sut.DetectarBranchPrincipalAsync(UrlValida);
 
             resultado.Should().BeEmpty();
         }
@@ -81,10 +118,10 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_vazio_quando_remoto_nao_tem_head()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado("abc123\thead", string.Empty, 0));
 
-            var resultado = await _sut.DetectarBranchPrincipalAsync("url");
+            var resultado = await _sut.DetectarBranchPrincipalAsync(UrlValida);
 
             resultado.Should().BeEmpty();
         }
@@ -92,10 +129,10 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_main_quando_branch_padrao_eh_main()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado("ref: refs/heads/main\tHEAD", string.Empty, 0));
 
-            var resultado = await _sut.DetectarBranchPrincipalAsync("url");
+            var resultado = await _sut.DetectarBranchPrincipalAsync(UrlValida);
 
             resultado.Should().Be("main");
         }
@@ -103,12 +140,23 @@ public class CloneServiceTests
         [Fact]
         public async Task Deve_retornar_develop_quando_branch_padrao_eh_develop()
         {
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado("ref: refs/heads/develop\tHEAD\nabc123\thead", string.Empty, 0));
 
-            var resultado = await _sut.DetectarBranchPrincipalAsync("url");
+            var resultado = await _sut.DetectarBranchPrincipalAsync(UrlValida);
 
             resultado.Should().Be("develop");
+        }
+
+        [Fact]
+        public async Task Deve_retornar_vazio_quando_remoto_retorna_ref_insegura()
+        {
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
+                .Returns(new ComandoResultado("ref: refs/heads/main;whoami\tHEAD", string.Empty, 0));
+
+            var resultado = await _sut.DetectarBranchPrincipalAsync(UrlValida);
+
+            resultado.Should().BeEmpty();
         }
     }
 
@@ -140,9 +188,9 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone);
 
-            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main \"url\"");
-            script.Should().Contain("cd \"/raiz/FAT-123_descricao\"");
-            script.Should().Contain("cd \"repo\"");
+            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main -- 'url'");
+            script.Should().Contain("cd '/raiz/FAT-123_descricao'");
+            script.Should().Contain("cd 'repo'");
         }
 
         [Fact]
@@ -152,7 +200,7 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main");
 
-            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main \"url\"");
+            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main -- 'url'");
             script.Should().Contain("git fetch origin feature/nova");
             script.Should().Contain("git checkout -b feature/nova FETCH_HEAD");
         }
@@ -205,7 +253,7 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["staging"]);
 
-            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main \"url\"");
+            script.Should().Contain("git clone --filter=blob:none --single-branch --branch main -- 'url'");
             script.Should().Contain("git fetch origin refs/heads/staging:refs/remotes/origin/staging");
         }
 
@@ -246,6 +294,7 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["staging"]);
 
+            script.Should().NotContain("git remote set-branches --add");
             script.Should().NotContain("git fetch origin");
         }
 
@@ -266,12 +315,33 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["staging"]);
 
+            var trechoSetBranches = "git remote set-branches --add origin staging; ";
             var trechoFetch = "git fetch origin refs/heads/staging:refs/remotes/origin/staging; ";
-            var trechoBranch = "git branch staging origin/staging; ";
-            script.Should().Contain(trechoFetch);
-            script.Should().Contain(trechoBranch);
-            script.IndexOf(trechoBranch, StringComparison.Ordinal)
-                .Should().BeGreaterThan(script.IndexOf(trechoFetch, StringComparison.Ordinal));
+            var trechoBranch = "git branch --track staging origin/staging; ";
+            var indiceSetBranches = script.IndexOf(trechoSetBranches, StringComparison.Ordinal);
+            var indiceFetch = script.IndexOf(trechoFetch, StringComparison.Ordinal);
+            var indiceBranch = script.IndexOf(trechoBranch, StringComparison.Ordinal);
+            indiceSetBranches.Should().BeGreaterThan(-1);
+            indiceFetch.Should().BeGreaterThan(indiceSetBranches);
+            indiceBranch.Should().BeGreaterThan(indiceFetch);
+        }
+
+        [Fact]
+        public void Deve_aplicar_trim_e_registrar_set_branches_antes_do_fetch_quando_clone_parcial_com_extra_com_espacos()
+        {
+            var clone = CriarClone("main");
+
+            var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["  staging  "]);
+
+            var trechoSetBranches = "git remote set-branches --add origin staging; ";
+            var trechoFetch = "git fetch origin refs/heads/staging:refs/remotes/origin/staging; ";
+            var trechoBranch = "git branch --track staging origin/staging; ";
+            var indiceSetBranches = script.IndexOf(trechoSetBranches, StringComparison.Ordinal);
+            var indiceFetch = script.IndexOf(trechoFetch, StringComparison.Ordinal);
+            var indiceBranch = script.IndexOf(trechoBranch, StringComparison.Ordinal);
+            indiceSetBranches.Should().BeGreaterThan(-1);
+            indiceFetch.Should().BeGreaterThan(indiceSetBranches);
+            indiceBranch.Should().BeGreaterThan(indiceFetch);
         }
 
         [Fact]
@@ -281,8 +351,9 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["staging"]);
 
+            script.Should().NotContain("git remote set-branches --add");
             script.Should().NotContain("git fetch origin");
-            script.Should().Contain("git branch staging origin/staging; ");
+            script.Should().Contain("git branch --track staging origin/staging; ");
         }
 
         [Fact]
@@ -292,7 +363,7 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["main"]);
 
-            script.Should().NotContain("git branch main origin/main");
+            script.Should().NotContain("git branch --track main origin/main");
         }
 
         [Fact]
@@ -302,7 +373,7 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main", ["main"]);
 
-            script.Should().NotContain("git branch main origin/main");
+            script.Should().NotContain("git branch --track main origin/main");
         }
 
         [Fact]
@@ -312,11 +383,58 @@ public class CloneServiceTests
 
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", ["develop", "staging", "develop"]);
 
-            var indiceDevelop = script.IndexOf("git branch develop origin/develop; ", StringComparison.Ordinal);
-            var indiceStaging = script.IndexOf("git branch staging origin/staging; ", StringComparison.Ordinal);
+            var indiceDevelop = script.IndexOf("git branch --track develop origin/develop; ", StringComparison.Ordinal);
+            var indiceStaging = script.IndexOf("git branch --track staging origin/staging; ", StringComparison.Ordinal);
             indiceDevelop.Should().BeGreaterThan(-1);
             indiceStaging.Should().BeGreaterThan(indiceDevelop);
-            script.Split("git branch develop origin/develop; ").Length.Should().Be(2);
+            script.Split("git branch --track develop origin/develop; ").Length.Should().Be(2);
+        }
+
+        [Fact]
+        public void Deve_criar_nova_branch_com_prefixo_sem_fetch_quando_nao_base_ausente_no_remoto()
+        {
+            var clone = CriarClone("nova-tela", "feature", criarBranchRemoto: true);
+
+            var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main", branchOrigemExisteNoRemoto: false);
+
+            script.Should().NotContain("git fetch origin nova-tela");
+            script.Should().NotContain("FETCH_HEAD");
+            script.Should().Contain("git checkout -b feature/nova-tela; ");
+        }
+
+        [Fact]
+        public void Nao_deve_duplicar_prefixo_quando_nao_base_ausente_ja_possui_prefixo_com_case_diferente()
+        {
+            var clone = CriarClone("Feature/nova-tela", "feature", criarBranchRemoto: true);
+
+            var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main", branchOrigemExisteNoRemoto: false);
+
+            script.Should().NotContain("feature/Feature/nova-tela");
+            script.Should().Contain("git checkout -b Feature/nova-tela; ");
+        }
+
+        [Fact]
+        public void Deve_criar_nova_branch_com_trim_sem_prefixo_quando_tipo_nenhum_e_nao_base_ausente()
+        {
+            var clone = CriarClone("  minha-branch  ", "nenhum", criarBranchRemoto: true);
+
+            var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main", branchOrigemExisteNoRemoto: false);
+
+            script.Should().NotContain("git fetch origin");
+            script.Should().NotContain("FETCH_HEAD");
+            script.Should().Contain("git checkout -b minha-branch; ");
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Deve_usar_codigo_como_fallback_quando_nao_base_ausente_e_branch_vazia(string branch)
+        {
+            var clone = CriarClone(branch, "feature", criarBranchRemoto: true);
+
+            var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "main", branchOrigemExisteNoRemoto: false);
+
+            script.Should().Contain("git checkout -b feature/FAT-123; ");
         }
 
         [Fact]
@@ -327,7 +445,7 @@ public class CloneServiceTests
             var script = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone, "", null, "git submodule update --init themes");
 
             script.Should().EndWith("git submodule update --init themes; ");
-            script.IndexOf("git submodule update --init themes").Should().BeGreaterThan(script.IndexOf("cd \"repo\""));
+            script.IndexOf("git submodule update --init themes").Should().BeGreaterThan(script.IndexOf("cd 'repo'"));
         }
 
         [Fact]
@@ -353,6 +471,52 @@ public class CloneServiceTests
             var semParametro = CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone);
 
             comandoVazio.Should().Be(semParametro);
+        }
+
+        [Theory]
+        [InlineData("invalido")]
+        [InlineData("feature;whoami")]
+        public void Deve_lancar_excecao_quando_tipo_branch_invalido(string tipoInvalido)
+        {
+            var clone = CriarClone("main", tipo: tipoInvalido, criarBranchRemoto: true);
+
+            var act = () => CloneService.MontarScript("/raiz/FAT-123_descricao", "url", "repo", clone);
+
+            act.Should().Throw<ArgumentException>()
+                .WithMessage($"Tipo de branch inválido: '{tipoInvalido}'.");
+        }
+
+        [Theory]
+        [InlineData("FAT;whoami")]
+        [InlineData("-flag")]
+        public void Deve_lancar_excecao_quando_codigo_branch_inseguro(string codigoInseguro)
+        {
+            var clone = new CloneRequestDTO("/raiz", codigoInseguro, "descricao", "feature", "main", Guid.NewGuid(), true, false, false, false);
+
+            var act = () => CloneService.MontarScript("/raiz/dir", "url", "repo", clone);
+
+            act.Should().Throw<ArgumentException>()
+                .WithMessage($"Nome de branch inválido: '{codigoInseguro}'.");
+        }
+    }
+
+    public class EhRefGitSegura : CloneServiceTests
+    {
+        [Theory]
+        [InlineData("main", true)]
+        [InlineData("feature/PMW-42_clone", true)]
+        [InlineData("", false)]
+        [InlineData("   ", false)]
+        [InlineData("feature/x\n", false)]
+        [InlineData("/feature/x", false)]
+        [InlineData("feature/x/", false)]
+        [InlineData("feature//x", false)]
+        [InlineData("feature/x.lock", false)]
+        [InlineData("feature/../main", false)]
+        [InlineData("-flag", false)]
+        public void Deve_validar_refs_git_seguras(string branch, bool esperado)
+        {
+            CloneService.EhRefGitSegura(branch).Should().Be(esperado);
         }
     }
 
@@ -437,6 +601,67 @@ public class CloneServiceTests
         }
     }
 
+    public class ValidacoesSeguranca : CloneServiceTests
+    {
+        [Theory]
+        [InlineData("https://github.com/org/repo.git", true)]
+        [InlineData("http://intranet/org/repo.git", true)]
+        [InlineData("ssh://git@github.com/org/repo.git", true)]
+        [InlineData("git@github-wallacesw11:wallaceSW11/ProjectManagerWeb.git", true)]
+        [InlineData("ext::sh -c id", false)]
+        [InlineData("-u/tmp/script", false)]
+        [InlineData("https://github.com/org/repo.git\n", false)]
+        [InlineData("", false)]
+        public void Deve_validar_url_git_segura(string url, bool esperado)
+        {
+            CloneService.EhUrlGitSegura(url).Should().Be(esperado);
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("/home/user/.ssh/id_rsa", true)]
+        [InlineData("-oProxyCommand=id", false)]
+        [InlineData("/tmp/key;whoami", false)]
+        [InlineData("/tmp/key\"a", false)]
+        [InlineData("/tmp/key$(id)", false)]
+        public void Deve_validar_caminho_chave_ssh_seguro(string? caminho, bool esperado)
+        {
+            CloneService.EhCaminhoChaveSSHSeguro(caminho).Should().Be(esperado);
+        }
+
+        [Fact]
+        public void Deve_escapar_aspas_simples_no_helper_posix()
+        {
+            GitCommandRunner.EscaparPosix("/tmp/it's/key").Should().Be("'/tmp/it'\\''s/key'");
+        }
+    }
+
+    public class MontarDiretorioClone : CloneServiceTests
+    {
+        [Fact]
+        public void Deve_combinar_diretorio_valido_com_espacos_trocados()
+        {
+            var raiz = Path.GetTempPath();
+
+            var destino = CloneService.MontarDiretorioClone(raiz, "PMW-42", "meu clone");
+
+            destino.Should().Be(Path.GetFullPath(Path.Combine(raiz, "PMW-42_meu_clone")));
+        }
+
+        [Theory]
+        [InlineData("../escape", "desc")]
+        [InlineData("PMW-1", "../../etc")]
+        [InlineData("a/b", "desc")]
+        [InlineData("PMW-1", "a\\b")]
+        public void Deve_rejeitar_path_traversal_ou_separadores(string codigo, string descricao)
+        {
+            var act = () => CloneService.MontarDiretorioClone(Path.GetTempPath(), codigo, descricao);
+
+            act.Should().Throw<ArgumentException>();
+        }
+    }
+
     public class Clonar : CloneServiceTests, IDisposable
     {
         private readonly string _diretorioRaiz = Path.Combine(Path.GetTempPath(), "pmw-tests-" + Guid.NewGuid());
@@ -471,7 +696,7 @@ public class CloneServiceTests
             var repoId = Guid.NewGuid();
             var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, "main", [], null, null, null);
             _repositorioJson.GetByIdAsync(repoId).Returns(repo);
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string?>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, "fatal: repository not found", 128));
             var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-2", "branch invalida", "feature", "feature/inexistente", repoId, false, false, false);
 
@@ -487,7 +712,7 @@ public class CloneServiceTests
             var repoId = Guid.NewGuid();
             var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, "main", [], null, null, null);
             _repositorioJson.GetByIdAsync(repoId).Returns(repo);
-            _gitRunner.RunAsync(Arg.Any<string>(), Arg.Any<string?>())
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
                 .Returns(new ComandoResultado(string.Empty, string.Empty, 0));
             var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-3", "sem branch", "feature", "feature/ausente", repoId, false, false, false);
 
@@ -495,6 +720,77 @@ public class CloneServiceTests
 
             await act.Should().ThrowAsync<Exception>()
                 .WithMessage("Branch 'feature/ausente' não encontrada no remote.");
+        }
+
+        [Theory]
+        [InlineData("-flag")]
+        [InlineData("feat;rm -rf /")]
+        [InlineData("feat/../main")]
+        [InlineData("branch com espaco")]
+        public async Task Deve_lancar_excecao_quando_criar_branch_remoto_com_nome_inseguro(string branchInvalida)
+        {
+            var repoId = Guid.NewGuid();
+            var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, "main", [], null, null, null);
+            _repositorioJson.GetByIdAsync(repoId).Returns(repo);
+            var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-4", "branch insegura", "feature", branchInvalida, repoId, true, false, false);
+
+            var act = () => _sut.Clonar(clone);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage($"Nome de branch inválido: '{branchInvalida}'.");
+            await _gitRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task Deve_lancar_excecao_quando_nao_detecta_branch_principal_e_branch_base_ausente_para_criar_branch(string? branchBase)
+        {
+            var repoId = Guid.NewGuid();
+            var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, branchBase, [], null, null, null);
+            _repositorioJson.GetByIdAsync(repoId).Returns(repo);
+            _gitRunner.RunAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>())
+                .Returns(new ComandoResultado(string.Empty, string.Empty, 0));
+            var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-5", "sem principal", "feature", "feature/nova", repoId, true, false, false);
+
+            var act = () => _sut.Clonar(clone);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage("Não foi possível detectar a branch principal do repositório para criar a branch 'feature/nova'.");
+        }
+
+        [Fact]
+        public async Task Deve_lancar_excecao_quando_branch_insegura_mesmo_sem_criar_branch_remoto()
+        {
+            var repoId = Guid.NewGuid();
+            var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, "main", [], null, null, null);
+            _repositorioJson.GetByIdAsync(repoId).Returns(repo);
+            var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-6", "branch insegura", "feature", "feat;rm -rf /", repoId, false, false, false);
+
+            var act = () => _sut.Clonar(clone);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage("Nome de branch inválido: 'feat;rm -rf /'.");
+            await _gitRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        }
+
+        [Fact]
+        public async Task Deve_rejeitar_branch_principal_insegura_retornada_pelo_remoto()
+        {
+            var repoId = Guid.NewGuid();
+            var repo = new RepositorioRequestDTO(repoId, "https://github.com/org/repo.git", "repo", "Repo", null, null, [], null, null, null);
+            _repositorioJson.GetByIdAsync(repoId).Returns(repo);
+            _gitRunner.RunAsync(Arg.Is<IReadOnlyList<string>>(c => c.Contains("--heads")), Arg.Any<string?>())
+                .Returns(new ComandoResultado(string.Empty, string.Empty, 0));
+            _gitRunner.RunAsync(Arg.Is<IReadOnlyList<string>>(c => c.Contains("--symref")), Arg.Any<string?>())
+                .Returns(new ComandoResultado("ref: refs/heads/main;whoami\tHEAD", string.Empty, 0));
+            var clone = new CloneRequestDTO(_diretorioRaiz, "PMW-7", "remoto malicioso", "feature", "feature/nova", repoId, true, false, false);
+
+            var act = () => _sut.Clonar(clone);
+
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage("Não foi possível detectar a branch principal do repositório para criar a branch 'feature/nova'.");
         }
     }
 }

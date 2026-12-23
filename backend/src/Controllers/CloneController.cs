@@ -15,6 +15,15 @@ public class CloneController(CloneService cloneService, PastaService pastaServic
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(branch))
             return BadRequest("URL e branch são obrigatórios.");
 
+        if (!CloneService.EhUrlGitSegura(url))
+            return BadRequest("URL de repositório inválida.");
+
+        if (!CloneService.EhRefGitSegura(branch.Trim()))
+            return BadRequest("Nome de branch inválido.");
+
+        if (!CloneService.EhCaminhoChaveSSHSeguro(caminhoChaveSSH))
+            return BadRequest("Caminho de chave SSH inválido.");
+
         var (existe, erro) = await cloneService.VerificarBranchExisteAsync(url, branch, caminhoChaveSSH);
         return Ok(new { existe, erro });
     }
@@ -37,7 +46,7 @@ public class CloneController(CloneService cloneService, PastaService pastaServic
     private async Task<IActionResult> CriarPasta(CloneRequestDTO novaClonagem)
     {
         var repositorio = await repositorioJsonService.GetByIdAsync(novaClonagem.RepositorioId);
-        var diretorioCompleto = Path.Combine(novaClonagem.DiretorioRaiz, $"{novaClonagem.Codigo}_{novaClonagem.Descricao.Replace(" ", "_")}");
+        var diretorioCompleto = CloneService.MontarDiretorioClone(novaClonagem.DiretorioRaiz, novaClonagem.Codigo, novaClonagem.Descricao);
 
         var pasta = new PastaCadastroRequestDTO
         (

@@ -1,17 +1,31 @@
 <template>
   <section class="painel-esportivo">
-    <v-btn
-      v-if="suportaTelaCheia"
-      class="painel-esportivo-tela-cheia"
-      icon
-      variant="plain"
-      size="small"
-      :ripple="false"
-      :title="tituloTelaCheia"
-      @click="alternarTelaCheia"
-    >
-      <v-icon size="20">{{ iconeTelaCheia }}</v-icon>
-    </v-btn>
+    <div class="painel-esportivo-acoes">
+      <v-btn
+        class="painel-esportivo-acao"
+        icon
+        variant="plain"
+        size="small"
+        :ripple="false"
+        title="Atualizar tela"
+        @click="atualizarPagina"
+      >
+        <v-icon size="20">mdi-refresh</v-icon>
+      </v-btn>
+
+      <v-btn
+        v-if="suportaTelaCheia"
+        class="painel-esportivo-acao"
+        icon
+        variant="plain"
+        size="small"
+        :ripple="false"
+        :title="tituloTelaCheia"
+        @click="alternarTelaCheia"
+      >
+        <v-icon size="20">{{ iconeTelaCheia }}</v-icon>
+      </v-btn>
+    </div>
 
     <article class="painel-esportivo-instrumento">
       <div class="painel-esportivo-cpu-nome">{{ cpuNome }}</div>
@@ -170,7 +184,8 @@
   const DISCO_LIVRE_VERMELHO = 10;
 
   const monitoramentoStore = useMonitoramentoStore();
-  const { emTelaCheia, suportaTelaCheia, alternarTelaCheia } = useTelaCheia();
+  const { emTelaCheia, suportaTelaCheia, entrarTelaCheia, alternarTelaCheia } =
+    useTelaCheia();
 
   const modalProcessosAberto = ref(false);
   const modalProcessosTipo = ref<TipoTopProcessos>('cpu');
@@ -188,8 +203,47 @@
     emTelaCheia.value ? 'Sair da tela cheia' : 'Tela cheia'
   );
 
-  const entrarNoPrimeiroToque = (): void => {
-    void alternarTelaCheia();
+  const atualizarPagina = (): void => {
+    window.location.reload();
+  };
+
+  const SELETOR_ACOES_PAINEL = '.painel-esportivo-acoes';
+  let desmontado = false;
+  let tentandoEntrarTelaCheia = false;
+
+  const removerListenersPrimeiroToque = (): void => {
+    document.removeEventListener('touchend', entrarNoPrimeiroToque);
+    document.removeEventListener('click', entrarNoPrimeiroToque);
+  };
+
+  const clicarNasAcoes = (evento: Event): boolean =>
+    evento.target instanceof Element &&
+    Boolean(evento.target.closest(SELETOR_ACOES_PAINEL));
+
+  const entrarNoPrimeiroToque = async (evento: Event): Promise<void> => {
+    if (clicarNasAcoes(evento) || emTelaCheia.value) {
+      removerListenersPrimeiroToque();
+      return;
+    }
+
+    if (tentandoEntrarTelaCheia) return;
+
+    tentandoEntrarTelaCheia = true;
+    try {
+      await entrarTelaCheia();
+      if (emTelaCheia.value) removerListenersPrimeiroToque();
+    } catch {
+      return;
+    } finally {
+      tentandoEntrarTelaCheia = false;
+    }
+  };
+
+  const registrarListenersPrimeiroToque = (): void => {
+    if (desmontado) return;
+
+    document.addEventListener('touchend', entrarNoPrimeiroToque);
+    document.addEventListener('click', entrarNoPrimeiroToque);
   };
 
   const entrarTelaCheiaNoMovel = async (): Promise<void> => {
@@ -197,12 +251,13 @@
       return;
 
     try {
-      await alternarTelaCheia();
+      await entrarTelaCheia();
     } catch {
-      document.addEventListener('pointerdown', entrarNoPrimeiroToque, {
-        once: true
-      });
+      registrarListenersPrimeiroToque();
+      return;
     }
+
+    if (!emTelaCheia.value) registrarListenersPrimeiroToque();
   };
 
   const conclusoesAnimacao = ref(0);
@@ -507,7 +562,8 @@
   });
 
   onBeforeUnmount(() => {
-    document.removeEventListener('pointerdown', entrarNoPrimeiroToque);
+    desmontado = true;
+    removerListenersPrimeiroToque();
   });
 </script>
 
@@ -549,11 +605,16 @@
       );
   }
 
-  .painel-esportivo-tela-cheia {
+  .painel-esportivo-acoes {
     position: absolute;
     bottom: 4px;
     right: 4px;
     z-index: 4;
+    display: flex;
+    align-items: center;
+  }
+
+  .painel-esportivo-acao {
     color: #747c7e;
   }
 
